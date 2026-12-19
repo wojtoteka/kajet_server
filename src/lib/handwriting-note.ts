@@ -1,3 +1,4 @@
+import { safeContent } from "./app-safe-document";
 import {
   argbColor,
   packStrokePoint,
@@ -71,21 +72,25 @@ export function buildHandwritingNoteContent(options: {
   const now = Date.now();
   const existing = options.existing;
 
-  return JSON.stringify({
-    format: existing?.format ?? 1,
-    id: options.id,
-    kind: "handwritten",
-    title: options.title,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    tags: existing?.tags ?? [],
-    favorite: existing?.favorite ?? false,
-    handwriting: {
-      pageMode: options.pageMode ?? existing?.handwriting?.pageMode ?? "a4",
-      background: options.background ?? existing?.handwriting?.background ?? "lined",
-      pages: preservePageDimensions(options.pages, existing),
+  return safeContent(
+    {
+      format: existing?.format ?? 1,
+      id: options.id,
+      kind: "handwritten",
+      title: options.title,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      tags: existing?.tags ?? [],
+      favorite: existing?.favorite ?? false,
+      handwriting: {
+        pageMode: options.pageMode ?? existing?.handwriting?.pageMode ?? "a4",
+        background: options.background ?? existing?.handwriting?.background ?? "lined",
+        pages: preservePageDimensions(options.pages, existing),
+      },
     },
-  });
+    options.existing,
+    "handwritten",
+  );
 }
 
 export function parseHandwritingNote(content: string): HandwritingBody | null {

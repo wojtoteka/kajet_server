@@ -1,3 +1,4 @@
+import { safeContent } from "./app-safe-document";
 import { readDocument, type NoteDocument } from "./document";
 
 /*
@@ -69,24 +70,28 @@ export function buildTextNoteContent(options: {
   const now = Date.now();
   const existing = options.existing;
 
-  return JSON.stringify({
-    format: existing?.format ?? 1,
-    id: options.id,
-    kind: "text",
-    title: options.title,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    tags: existing?.tags ?? [],
-    favorite: existing?.favorite ?? false,
-    text: {
-      markdown: options.markdown,
-      drawings: existing?.text?.drawings ?? [],
-      font: options.appearance?.font ?? existing?.text?.font ?? "body",
-      fontSize: options.appearance?.fontSize ?? existing?.text?.fontSize ?? 0,
-      textColor: options.appearance?.textColor ?? existing?.text?.textColor ?? 0,
-      align: options.appearance?.align ?? existing?.text?.align ?? "left",
+  return safeContent(
+    {
+      format: existing?.format ?? 1,
+      id: options.id,
+      kind: "text",
+      title: options.title,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      tags: existing?.tags ?? [],
+      favorite: existing?.favorite ?? false,
+      text: {
+        markdown: options.markdown,
+        drawings: existing?.text?.drawings ?? [],
+        font: options.appearance?.font ?? existing?.text?.font ?? "body",
+        fontSize: options.appearance?.fontSize ?? existing?.text?.fontSize ?? 0,
+        textColor: options.appearance?.textColor ?? existing?.text?.textColor ?? 0,
+        align: options.appearance?.align ?? existing?.text?.align ?? "left",
+      },
     },
-  });
+    options.existing,
+    "text",
+  );
 }
 
 export function textMarkdownFromContent(content: string): string {
