@@ -3181,6 +3181,11 @@ span.hw-dock-label {
   white-space: nowrap;
 }
 
+/* Jeden skrót to jedna całość - łamie się tylko między skrótami. */
+.hw-combo {
+  white-space: nowrap;
+}
+
 .hw-help-list dd {
   margin: 0;
 }

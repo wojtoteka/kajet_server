@@ -344,6 +344,16 @@ function typingTarget(target: EventTarget | null): boolean {
  * Spis skrótów do okienka „Skróty klawiszowe": klawisze i co robią. Klawisze
  * to lista - „+" i „/" stoją między nimi jako zwykły tekst, reszta w <kbd>.
  */
+/** Klawisze wiersza podzielone na skróty - przy każdym „/". */
+function combos(keys: string[]): string[][] {
+  const groups: string[][] = [[]];
+  for (const key of keys) {
+    if (key === "/") groups.push([]);
+    else groups[groups.length - 1].push(key);
+  }
+  return groups.filter((group) => group.length > 0);
+}
+
 function shortcutRows(words: Words): [string[], string][] {
   return [
     [["P", "F", "O", "D"], words.scPens],
@@ -3563,13 +3573,21 @@ export function HandwritingEditor({
               {shortcutRows(words).map(([keys, what]) => (
                 <div key={what}>
                   <dt>
-                    {keys.map((part, at) =>
-                      part === "/" || part === "+" ? (
-                        <span key={at}> {part} </span>
-                      ) : (
-                        <kbd key={at}>{part}</kbd>
-                      ),
-                    )}
+                    {/*
+                      Skrót (np. Ctrl + Shift + Z) nigdy nie łamie się w środku -
+                      wiersz może przejść do następnej linii tylko przy „/",
+                      między skrótami.
+                    */}
+                    {combos(keys).map((combo, at) => (
+                      <span key={at}>
+                        {at > 0 ? <span className="hw-help-or"> / </span> : null}
+                        <span className="hw-combo">
+                          {combo.map((part, index) =>
+                            part === "+" ? <span key={index}> + </span> : <kbd key={index}>{part}</kbd>,
+                          )}
+                        </span>
+                      </span>
+                    ))}
                   </dt>
                   <dd>{what}</dd>
                 </div>
