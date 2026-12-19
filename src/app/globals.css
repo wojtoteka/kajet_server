@@ -3254,11 +3254,14 @@ span.hw-dock-label {
   background: var(--desk);
 }
 
+/* Pulpit na pełnym ekranie sięga brzegów okna - kartka ma zająć cały monitor. */
 .hw-fullscreen .hw-frame {
   flex: 1;
   height: auto;
   min-height: 0;
-  margin: 0;
+  margin: 0 -10px -10px;
+  border-width: var(--hairline) 0 0;
+  border-radius: 0;
 }
 
 .hw-topbar {

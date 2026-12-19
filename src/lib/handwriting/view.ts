@@ -52,10 +52,19 @@ export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
 
-/** Skala, przy której najszersza strona wypełnia ramkę z marginesem. */
-export function fitWidthZoom(layout: DeskLayout, frameWidth: number): number {
+/**
+ * Jak dopasować kartkę: zwykle z marginesem i sufitem FIT_ZOOM_LIMIT. Na
+ * pełnym ekranie kartka ma zająć cały monitor (jak w Whiteboard) - bez
+ * marginesu i bez sufitu poniżej MAX_ZOOM.
+ */
+export type FitMode = { margin: number; limit: number };
+export const PAGE_FIT: FitMode = { margin: DESK_MARGIN, limit: FIT_ZOOM_LIMIT };
+export const SCREEN_FIT: FitMode = { margin: 0, limit: MAX_ZOOM };
+
+/** Skala, przy której najszersza strona wypełnia ramkę (z marginesem trybu). */
+export function fitWidthZoom(layout: DeskLayout, frameWidth: number, mode: FitMode = PAGE_FIT): number {
   if (layout.width <= 0 || frameWidth <= 0) return 1;
-  return clampZoom(Math.min(FIT_ZOOM_LIMIT, (frameWidth - 2 * DESK_MARGIN) / layout.width));
+  return clampZoom(Math.min(mode.limit, (frameWidth - 2 * mode.margin) / layout.width));
 }
 
 /** Kadr „dopasuj do szerokości", z górą wskazanej strony przy górnej krawędzi. */
@@ -63,8 +72,9 @@ export function fitWidthView(
   layout: DeskLayout,
   frameWidth: number,
   pageIndex = 0,
+  mode: FitMode = PAGE_FIT,
 ): View {
-  const zoom = fitWidthZoom(layout, frameWidth);
+  const zoom = fitWidthZoom(layout, frameWidth, mode);
   const top = layout.pages[pageIndex]?.top ?? 0;
   return {
     zoom,
@@ -89,7 +99,7 @@ export function zoomAround(view: View, factor: number, fx: number, fy: number): 
 
 /**
  * Pilnuje, żeby kartki nie odjechały całkiem z ramki (DeskBounds w aplikacji).
- * Pulpit węższy od ramki stoi na środku; szerszy da się przesuwać, ale jego
+ * Pulpit nie szerszy od ramki stoi na środku; szerszy da się przesuwać, ale jego
  * brzeg nie odchodzi od brzegu ramki dalej niż na DESK_MARGIN. W pionie
  * zostaje zawsze co najmniej połowa ramki z kartką.
  */
@@ -99,7 +109,7 @@ export function clampView(view: View, layout: DeskLayout, frameWidth: number, fr
   const contentHeight = layout.height * zoom;
 
   let x = view.x;
-  if (contentWidth + 2 * DESK_MARGIN <= frameWidth) {
+  if (contentWidth <= frameWidth + 0.5) {
     x = (frameWidth - contentWidth) / 2;
   } else {
     x = Math.min(DESK_MARGIN, Math.max(frameWidth - contentWidth - DESK_MARGIN, x));

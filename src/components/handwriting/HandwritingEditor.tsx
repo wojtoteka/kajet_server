@@ -75,6 +75,8 @@ import {
   pageWidth,
 } from "@/lib/handwriting/pages";
 import {
+  PAGE_FIT,
+  SCREEN_FIT,
   clampView,
   currentPage,
   deskLayout,
@@ -589,8 +591,9 @@ export function HandwritingEditor({
       setFrame({ width, height });
       const current = viewRef.current;
       const desk = layoutRef.current;
+      const mode = fullscreenRef.current ? SCREEN_FIT : PAGE_FIT;
       if (!current) {
-        setView(clampView(fitWidthView(desk, width, 0), desk, width, height));
+        setView(clampView(fitWidthView(desk, width, 0, mode), desk, width, height));
         return;
       }
       if (previous.width === width && previous.height === height) return;
@@ -599,16 +602,12 @@ export function HandwritingEditor({
         return;
       }
       // Dopasowanie do nowej szerokości, z tym samym miejscem kartki u góry.
-      const zoom = fitWidthZoom(desk, width);
+      const zoom = fitWidthZoom(desk, width, mode);
       const top = frameToDesk(current, 0, 0).y;
-      setView(
-        clampView(
-          { zoom, x: (width - desk.width * zoom) / 2, y: -top * zoom },
-          desk,
-          width,
-          height,
-        ),
-      );
+      // Nad pierwszą stroną zostaje tylko margines trybu: na pełnym ekranie
+      // żaden - kartka zaczyna się od razu pod paskiem.
+      const y = top < 0 ? mode.margin : -top * zoom;
+      setView(clampView({ zoom, x: (width - desk.width * zoom) / 2, y }, desk, width, height));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -644,7 +643,8 @@ export function HandwritingEditor({
     manualZoom.current = false;
     if (!current) return;
     const index = currentPage(current, desk, size.height);
-    const zoom = fitWidthZoom(desk, size.width);
+    const mode = fullscreenRef.current ? SCREEN_FIT : PAGE_FIT;
+    const zoom = fitWidthZoom(desk, size.width, mode);
     // Środek ramki zostaje na tym samym miejscu kartki.
     const middle = frameToDesk(current, 0, size.height / 2).y;
     const fitted = {
@@ -652,7 +652,7 @@ export function HandwritingEditor({
       x: (size.width - desk.width * zoom) / 2,
       y: size.height / 2 - middle * zoom,
     };
-    moveView(Number.isFinite(middle) ? fitted : fitWidthView(desk, size.width, index));
+    moveView(Number.isFinite(middle) ? fitted : fitWidthView(desk, size.width, index, mode));
   }, [moveView]);
 
   const actualSize = useCallback(() => {
@@ -668,6 +668,10 @@ export function HandwritingEditor({
   }
 
   function enterFullscreen() {
+    // Na pełnym ekranie kartka od razu zajmuje cały monitor - także wtedy,
+    // gdy wcześniej była przybliżana ręcznie.
+    manualZoom.current = false;
+    fullscreenRef.current = true;
     setFullscreen(true);
     const element = document.documentElement;
     if (!document.fullscreenElement && element.requestFullscreen) {
@@ -684,6 +688,8 @@ export function HandwritingEditor({
   }
 
   const leaveFullscreen = useCallback(() => {
+    manualZoom.current = false;
+    fullscreenRef.current = false;
     setFullscreen(false);
     if (document.fullscreenElement && browserFullscreen.current) {
       browserFullscreen.current = false;
@@ -696,6 +702,8 @@ export function HandwritingEditor({
     const onChange = () => {
       if (!document.fullscreenElement && browserFullscreen.current) {
         browserFullscreen.current = false;
+        manualZoom.current = false;
+        fullscreenRef.current = false;
         setFullscreen(false);
       }
     };

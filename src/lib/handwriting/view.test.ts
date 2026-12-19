@@ -5,6 +5,7 @@ import {
   DESK_MARGIN,
   FIT_ZOOM_LIMIT,
   MAX_ZOOM,
+  SCREEN_FIT,
   MIN_ZOOM,
   clampView,
   currentPage,
@@ -47,6 +48,15 @@ describe("przybliżenie", () => {
     const view = fitWidthView(layout, 595 + 2 * DESK_MARGIN, 1);
     expect(view.x).toBeCloseTo(DESK_MARGIN, 6);
     expect(view.y).toBeCloseTo(DESK_MARGIN - (A4_HEIGHT + PAGE_GAP), 6);
+  });
+
+  it("na pełnym ekranie kartka zajmuje całą szerokość, bez sufitu", () => {
+    expect(fitWidthZoom(layout, 1920, SCREEN_FIT)).toBeCloseTo(1920 / 595, 6);
+    expect(fitWidthZoom(layout, 1920)).toBe(FIT_ZOOM_LIMIT);
+    const view = fitWidthView(layout, 1920, 0, SCREEN_FIT);
+    expect(view.x).toBeCloseTo(0, 6);
+    // Kartka na całą szerokość stoi w ramce bez przesuwania w bok.
+    expect(clampView({ ...view, x: 300 }, layout, 1920, 1000).x).toBeCloseTo(0, 6);
   });
 
   it("przybliżenie wokół punktu trzyma ten punkt w miejscu", () => {
