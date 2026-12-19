@@ -26,6 +26,7 @@ import {
   buildHandwritingNoteContent,
   parseExistingHandwritingDocument,
 } from "@/lib/handwriting-note";
+import { libraryReturn } from "@/lib/library-return";
 import {
   buildCodeNoteContent,
   parseCodeNote,
@@ -726,7 +727,8 @@ export async function trashNote(_previous: Result, data: FormData): Promise<Resu
   revalidatePath("/library");
   revalidatePath("/library/trash");
   revalidatePath(`/note/${noteId}`);
-  redirect("/library");
+  // Z powrotem do widoku biblioteki, z którego notatkę otwarto (sprawdzony adres).
+  redirect(libraryReturn(String(data.get("back") ?? ""), null));
 }
 
 export async function restoreNote(_previous: Result, data: FormData): Promise<Result> {

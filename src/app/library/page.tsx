@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { libraryState, noteHref } from "@/lib/library-return";
 import { humanSize, quotaState } from "@/lib/quota";
 import { KajetMark } from "@/components/KajetMark";
 import { ActionForm } from "@/components/ActionForm";
@@ -183,6 +184,15 @@ export default async function LibraryPage({
   const here = placeName(words, favoritesOnly, folderFilter, folders);
 
   /** Adres tej samej biblioteki, z tymi samymi filtrami, na innej stronie. */
+  // Widok biblioteki jedzie z odnośnikiem do notatki - „Wróć do listy" wraca tutaj.
+  const back = libraryState({
+    q: query,
+    folder: folderFilter,
+    favorites: favoritesOnly ? "1" : "",
+    kind: kindFilter,
+    page: page > 1 ? String(page) : "",
+  });
+
   function pageLink(target: number): string {
     const search = new URLSearchParams();
     if (query) search.set("q", query);
@@ -517,7 +527,7 @@ export default async function LibraryPage({
                             form={BULK_FORM_ID}
                             aria-label={`${words.bulkRowLabel}: ${note.title || words.untitled}`}
                           />
-                          <Link href={`/note/${note.id}`}>
+                          <Link href={noteHref(note.id, back)}>
                             <strong>{note.title || words.untitled}</strong>
                           </Link>
                         </span>
@@ -561,7 +571,7 @@ export default async function LibraryPage({
                         <div className="row-actions">
                           <Link
                             className="button compact icon-only"
-                            href={`/note/${note.id}`}
+                            href={noteHref(note.id, back)}
                             title={words.openNote}
                             aria-label={words.openNote}
                           >
