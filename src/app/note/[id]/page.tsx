@@ -46,6 +46,7 @@ import {
 } from "./actions";
 import { currentWords } from "@/lib/language";
 import { noteDisplayDecision } from "@/lib/note-display";
+import { libraryReturn } from "@/lib/library-return";
 import type { Words } from "@/lib/i18n";
 
 function kindName(words: Words, kind: string): string {
@@ -63,8 +64,15 @@ function kindName(words: Words, kind: string): string {
   }
 }
 
-export default async function NotePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function NotePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ back?: string | string[] }>;
+}) {
   const { id } = await params;
+  const { back } = await searchParams;
   const words = await currentWords();
   const access = await ownerAccess(id);
 
@@ -121,10 +129,14 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
       : null;
   const handwritingBody =
     !display.tooLarge && note.kind === "HANDWRITTEN" ? parseHandwritingNote(note.content) : null;
+  // „Wróć do listy" i znak Kajet prowadzą do widoku biblioteki, z którego
+  // notatkę otwarto, a bez niego - do jej folderu (nie do „Wszystkie").
+  const backHref = libraryReturn(back, note.folderId);
+  const backState = backHref.includes("?") ? backHref.slice(backHref.indexOf("?") + 1) : "";
 
   return (
     <main className="page wide">
-      <KajetMark home="/library" />
+      <KajetMark home={backHref} />
 
       <div className="row-spread" style={{ marginBottom: 18 }}>
         <div>
@@ -144,9 +156,10 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
             restoreAction={restoreNote}
             purgeAction={purgeNote}
             favoriteAction={toggleFavorite}
+            back={backState}
           />
           <PrintButton href={`/note/${note.id}/print`} />
-          <Link className="button compact" href="/library">
+          <Link className="button compact" href={backHref}>
             {words.backToList}
           </Link>
         </div>

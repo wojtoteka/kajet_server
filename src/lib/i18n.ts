@@ -431,6 +431,56 @@ export type Words = {
   previousPage: string;
   nextPage: string;
   pageGrowsHint: string;
+  pageAddsHint: string;
+  toolHand: string;
+  fingerPans: string;
+  fingerDraws: string;
+  fullscreenOn: string;
+  fullscreenOff: string;
+  zoomActualSize: string;
+  zoomFitWidth: string;
+  deskHint: string;
+  closeWord: string;
+  toolOptions: string;
+  toolMarker: string;
+  toolPencil: string;
+  toolDashed: string;
+  widthWord: string;
+  sizeWord: string;
+  eraserPart: string;
+  eraserPartHint: string;
+  eraserWhole: string;
+  eraserWholeHint: string;
+  removePage: string;
+  confirmRemovePage: string;
+  addPageHint: string;
+  scPens: string;
+  scEraserMode: string;
+  toolLasso: string;
+  lassoHint: string;
+  selectedCount: string;
+  cutWord: string;
+  pasteWord: string;
+  deleteWord: string;
+  scClipboard: string;
+  scSelectAll: string;
+  scNudge: string;
+  toolText: string;
+  textHint: string;
+  textBackground: string;
+  removeTextBox: string;
+  keyWheel: string;
+  keySpace: string;
+  keyMiddleButton: string;
+  shortcutsWord: string;
+  scTools: string;
+  scSize: string;
+  scDelete: string;
+  scEscape: string;
+  scZoom: string;
+  scZoomKeys: string;
+  scPan: string;
+  scPages: string;
   handwritingCanvas: string;
 
 
@@ -1624,6 +1674,57 @@ const pl: Words = {
   previousPage: "Poprzednia strona",
   nextPage: "Następna strona",
   pageGrowsHint: "strona rośnie, kiedy piszesz przy dolnej krawędzi",
+  pageAddsHint: "nowa strona dochodzi, kiedy piszesz przy dolnej krawędzi",
+  toolHand: "Przesuwanie kartki (albo trzymaj spację)",
+  fingerPans: "Palec przesuwa kartkę - stuknij, żeby palec pisał",
+  fingerDraws: "Palec pisze - stuknij, żeby palec przesuwał kartkę",
+  fullscreenOn: "Pełny ekran",
+  fullscreenOff: "Zamknij pełny ekran",
+  zoomActualSize: "Rozmiar rzeczywisty (100%)",
+  zoomFitWidth: "Dopasuj do szerokości",
+  deskHint:
+    "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę. Skróty: ?",
+  closeWord: "Zamknij",
+  toolOptions: "Ustawienia narzędzia",
+  toolMarker: "Pisak",
+  toolPencil: "Ołówek",
+  toolDashed: "Przerywana",
+  widthWord: "Grubość",
+  sizeWord: "Rozmiar",
+  eraserPart: "Wyciera",
+  eraserPartHint: "Gumka wyciera tylko to, po czym przejedziesz",
+  eraserWhole: "Całe kreski",
+  eraserWholeHint: "Gumka usuwa całą kreskę (i kształt), której dotkniesz",
+  removePage: "Usuń stronę",
+  confirmRemovePage: "Usunąć stronę {n} razem z wszystkim, co na niej jest? Da się to cofnąć (Ctrl+Z).",
+  addPageHint: "Dołóż pustą stronę na końcu",
+  scPens: "Pisak: pióro, cienkopis, ołówek, linia przerywana",
+  scEraserMode: "Gumka: przełącz wycieranie kawałka / całych kresek",
+  toolLasso: "Lasso – obrysuj, żeby zaznaczyć",
+  lassoHint: "Obrysuj fragment. Zaznaczenie przeciągniesz, a stąd wytniesz, skopiujesz, wkleisz albo usuniesz.",
+  selectedCount: "Zaznaczono: {n}. Przeciągnij, żeby przesunąć (także na inną stronę).",
+  cutWord: "Wytnij",
+  pasteWord: "Wklej",
+  deleteWord: "Usuń",
+  scClipboard: "Kopiuj / wytnij / wklej zaznaczenie",
+  scSelectAll: "Zaznacz wszystko na stronie",
+  scNudge: "Przesuń zaznaczenie o punkt (z Shiftem o 10)",
+  toolText: "Pole tekstowe – kliknij na kartce",
+  textHint: "Kliknij na kartce, żeby dodać pole, albo w pole, żeby je poprawić. Pole przeciągniesz, a rogiem rozciągniesz.",
+  textBackground: "Tło pola",
+  removeTextBox: "Usuń pole tekstowe",
+  keyWheel: "kółko",
+  keySpace: "Spacja",
+  keyMiddleButton: "środkowy przycisk",
+  shortcutsWord: "Skróty klawiszowe",
+  scTools: "Zakreślacz (marker), gumka, lasso, tekst, kształty, wskaźnik, rączka",
+  scSize: "Cieńsza / grubsza kreska",
+  scDelete: "Usuń zaznaczony kształt albo zdjęcie",
+  scEscape: "Odznacz, a potem wyjdź z pełnego ekranu",
+  scZoom: "Przybliż albo oddal wokół kursora (też szczypanie na gładziku)",
+  scZoomKeys: "Przybliż / oddal / dopasuj do szerokości",
+  scPan: "Trzymaj spację albo środkowy przycisk myszy i przeciągnij kartkę",
+  scPages: "Poprzednia / następna strona",
   handwritingCanvas: "Edytor odręczny",
 
   nodeGraphite: "Grafit",
@@ -3008,6 +3109,57 @@ const en: Words = {
   previousPage: "Previous page",
   nextPage: "Next page",
   pageGrowsHint: "the page grows as you write near the bottom",
+  pageAddsHint: "a new page is added as you write near the bottom",
+  toolHand: "Move the sheet (or hold Space)",
+  fingerPans: "Finger moves the sheet - tap to write with your finger",
+  fingerDraws: "Finger writes - tap to move the sheet with your finger",
+  fullscreenOn: "Full screen",
+  fullscreenOff: "Exit full screen",
+  zoomActualSize: "Actual size (100%)",
+  zoomFitWidth: "Fit to width",
+  deskHint:
+    "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet. Shortcuts: ?",
+  closeWord: "Close",
+  toolOptions: "Tool settings",
+  toolMarker: "Pen",
+  toolPencil: "Pencil",
+  toolDashed: "Dashed",
+  widthWord: "Width",
+  sizeWord: "Size",
+  eraserPart: "Rub out",
+  eraserPartHint: "The eraser rubs out only what you run over",
+  eraserWhole: "Whole strokes",
+  eraserWholeHint: "The eraser removes the whole stroke (and shape) it touches",
+  removePage: "Delete page",
+  confirmRemovePage: "Delete page {n} with everything on it? You can undo this (Ctrl+Z).",
+  addPageHint: "Add a blank page at the end",
+  scPens: "Pen: fountain pen, fineliner, pencil, dashed line",
+  scEraserMode: "Eraser: switch between rubbing out and whole strokes",
+  toolLasso: "Lasso – draw around to select",
+  lassoHint: "Draw around an area. Drag the selection, or cut, copy, paste or delete it from here.",
+  selectedCount: "Selected: {n}. Drag to move it (onto another page too).",
+  cutWord: "Cut",
+  pasteWord: "Paste",
+  deleteWord: "Delete",
+  scClipboard: "Copy / cut / paste the selection",
+  scSelectAll: "Select everything on the page",
+  scNudge: "Nudge the selection by a point (10 with Shift)",
+  toolText: "Text box – click on the sheet",
+  textHint: "Click on the sheet to add a box, or in a box to edit it. Drag a box to move it, its corner to resize.",
+  textBackground: "Box background",
+  removeTextBox: "Delete the text box",
+  keyWheel: "wheel",
+  keySpace: "Space",
+  keyMiddleButton: "middle button",
+  shortcutsWord: "Keyboard shortcuts",
+  scTools: "Highlighter (marker), eraser, lasso, text, shapes, pointer, hand",
+  scSize: "Thinner / thicker line",
+  scDelete: "Delete the selected shape or photo",
+  scEscape: "Deselect, then leave full screen",
+  scZoom: "Zoom in or out around the cursor (trackpad pinch too)",
+  scZoomKeys: "Zoom in / zoom out / fit to width",
+  scPan: "Hold Space or the middle mouse button and drag the sheet",
+  scPages: "Previous / next page",
   handwritingCanvas: "Handwriting editor",
 
   nodeGraphite: "Graphite",

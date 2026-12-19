@@ -14,8 +14,11 @@ export function NoteActionsBar({
   restoreAction,
   purgeAction,
   favoriteAction,
+  back,
 }: {
   noteId: string;
+  /** Widok biblioteki, do którego wraca się po wrzuceniu notatki do kosza. */
+  back?: string;
   favorite: boolean;
   trashed?: boolean;
   trashAction: Action;
@@ -75,6 +78,7 @@ export function NoteActionsBar({
         confirmation={words.confirmTrashNote}
       >
         <input type="hidden" name="noteId" value={noteId} />
+        {back ? <input type="hidden" name="back" value={back} /> : null}
       </ActionForm>
     </div>
   );

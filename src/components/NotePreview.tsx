@@ -19,6 +19,7 @@ import {
   type Shape,
 } from "@/lib/shapes";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
+import { pressureOutlinePath, strokeLook } from "@/lib/handwriting/ink";
 import { currentWords } from "@/lib/language";
 import type { Words } from "@/lib/i18n";
 
@@ -227,23 +228,29 @@ export function ShapeSvg({ shape }: { shape: Shape }) {
 }
 
 function StrokeSvg({ stroke }: { stroke: Stroke }) {
+  // Ten sam wygląd co w edytorze (lib/handwriting/ink.ts): pióro z rysika
+  // grubością z nacisku, przerywana linia kreskami, ołówek lżej, zakreślacz
+  // pod pismem.
+  const look = strokeLook(stroke);
+  if (look.pressure) {
+    const outline = pressureOutlinePath(stroke.points ?? [], look.width);
+    return outline ? <path d={outline} fill={displayInkColor(stroke.color)} stroke="none" /> : null;
+  }
   const path = strokePath(stroke);
   if (!path) return null;
-
-  const highlighter = stroke.tool === "highlighter";
-
   return (
     <path
       d={path}
       fill="none"
       stroke={displayInkColor(stroke.color)}
-      strokeWidth={stroke.size || 2}
-      strokeLinecap="round"
+      strokeWidth={look.width}
+      strokeOpacity={look.opacity}
+      strokeDasharray={look.dash}
+      strokeLinecap={look.cap}
       strokeLinejoin="round"
       // A highlighter should go under the text, not over it. SVG has no layers,
       // so it gets a blend mode: multiply on paper, screen on a dark sheet.
-      className={highlighter ? "stroke-highlighter" : undefined}
-      strokeDasharray={stroke.tool === "dashed" ? `${(stroke.size || 2) * 3}` : undefined}
+      className={look.highlighter ? "stroke-highlighter" : undefined}
     />
   );
 }

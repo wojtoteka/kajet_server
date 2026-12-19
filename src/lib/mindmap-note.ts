@@ -1,3 +1,4 @@
+import { safeContent } from "./app-safe-document";
 import { readDocument, type MindEdge, type MindNode, type NoteDocument } from "./document";
 
 export type MindMapBody = {
@@ -22,23 +23,27 @@ export function buildMindMapNoteContent(options: {
   const now = Date.now();
   const existing = options.existing;
 
-  return JSON.stringify({
-    format: existing?.format ?? 1,
-    id: options.id,
-    kind: "mindmap",
-    title: options.title,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    tags: existing?.tags ?? [],
-    favorite: existing?.favorite ?? false,
-    mindMap: {
-      nodes: options.nodes,
-      edges: options.edges,
-      viewX: options.viewX ?? existing?.mindMap?.viewX ?? 0,
-      viewY: options.viewY ?? existing?.mindMap?.viewY ?? 0,
-      zoom: options.zoom ?? existing?.mindMap?.zoom ?? 1,
+  return safeContent(
+    {
+      format: existing?.format ?? 1,
+      id: options.id,
+      kind: "mindmap",
+      title: options.title,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      tags: existing?.tags ?? [],
+      favorite: existing?.favorite ?? false,
+      mindMap: {
+        nodes: options.nodes,
+        edges: options.edges,
+        viewX: options.viewX ?? existing?.mindMap?.viewX ?? 0,
+        viewY: options.viewY ?? existing?.mindMap?.viewY ?? 0,
+        zoom: options.zoom ?? existing?.mindMap?.zoom ?? 1,
+      },
     },
-  });
+    options.existing,
+    "mindmap",
+  );
 }
 
 export function parseMindMapNote(content: string): MindMapBody | null {

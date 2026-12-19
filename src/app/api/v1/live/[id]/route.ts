@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { apiWords } from "@/lib/language";
 import { upsertCodeNoteForUser, upsertNoteForUser, type UpsertNoteResult } from "@/lib/note-write";
 import { applyDelta, isDelta, isPlainObject, type Json } from "@/lib/live/merge";
+import { appSafeDocument, documentKind } from "@/lib/app-safe-document";
 import { join, people, personColor, type LiveEvent } from "@/lib/live/bus";
 import {
   changesSince,
@@ -312,12 +313,25 @@ export const POST = wrapApi(async (request: Request, { params }: Params) => {
   } catch {
     document = {};
   }
-  const next = applyDelta(document, delta);
+  let next = applyDelta(document, delta);
   if (!isPlainObject(next)) return error("bad-request", words.apiUnknownShape, 400);
   // Delta nie przestawia notatki pod inny identyfikator.
   if (isPlainObject(document) && typeof document.id === "string") next.id = document.id;
 
   const note = rights.note;
+  /*
+    Zmianę od współedytora (konto z udostępnieniem albo odnośnik, także bez
+    konta) przepuszczamy przez model aplikacji: zła wartość w jednym polu
+    zatrzymywałaby właścicielowi synchronizację tej notatki na tablecie przy
+    każdej próbie. Zmiany z urządzeń właściciela idą bez sita - nowsza wersja
+    aplikacji może pisać wartości, których ten serwer jeszcze nie zna.
+  */
+  const kindName = documentKind(note.kind);
+  if (!rights.isOwner && kindName) {
+    const safe = appSafeDocument(next, document, kindName);
+    if (!safe) return error("bad-request", words.apiUnknownShape, 400);
+    next = safe as typeof next;
+  }
   const content = JSON.stringify(next);
   const title = typeof next.title === "string" ? next.title : note.title;
   /*

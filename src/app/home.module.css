@@ -1,14 +1,14 @@
 ﻿/*
-  Strona tytuĹ‚owa: kartka papieru, po ktĂłrej ktoĹ› przeciÄ…gnÄ…Ĺ‚ o wiele za grubÄ…
-  kreskÄ™ zielonego atramentu. Kreska wystÄ™puje dokĹ‚adnie cztery razy (wpada
-  w hero, podkreĹ›la sĹ‚owo Kajet, rozwidla siÄ™ przy wyborze konta i koĹ„czy
-  haczykiem przy pobieraniu), a kaĹĽdy jej zakrÄ™t coĹ› wskazuje. Reszta strony
-  jest cicha: miÄ™dzy sekcjami nie ma linii, oddechy robi sam odstÄ™p.
+  Strona tytułowa: kartka papieru, po której ktoś przeciągnął o wiele za grubą
+  kreskę zielonego atramentu. Kreska występuje dokładnie cztery razy (wpada
+  w hero, podkreśla słowo Kajet, rozwidla się przy wyborze konta i kończy
+  haczykiem przy pobieraniu), a każdy jej zakręt coś wskazuje. Reszta strony
+  jest cicha: między sekcjami nie ma linii, oddechy robi sam odstęp.
 
-  Barwy idÄ… z globals.css (biurko, pismo, zieleĹ„), wiÄ™c motyw ciemny i pasek
-  przeglÄ…darki dziaĹ‚ajÄ… jak na kaĹĽdej innej stronie serwisu. WĹ‚asna jest tylko
-  jedna: --obrys (ramka przyciskĂłw, mocniejsza niĹĽ linia wĹ‚osowa panelu, bo tu
-  ramki sÄ… rzadkie i muszÄ… byÄ‡ widoczne takĹĽe dla sĹ‚abszych oczu - 3:1 do tĹ‚a
+  Barwy idą z globals.css (biurko, pismo, zieleń), więc motyw ciemny i pasek
+  przeglądarki działają jak na każdej innej stronie serwisu. Własna jest tylko
+  jedna: --obrys (ramka przycisków, mocniejsza niż linia włosowa panelu, bo tu
+  ramki są rzadkie i muszą być widoczne także dla słabszych oczu - 3:1 do tła
   w obu motywach).
 */
 
@@ -27,8 +27,8 @@
   --obrys: color-mix(in srgb, var(--text) 40%, transparent);
 }
 
-/* Pismo tytuĹ‚owe jest inne niĹĽ w panelu - strona ma prawo mĂłwiÄ‡ gĹ‚oĹ›niej
-   niĹĽ formularze. Rozmiary nadpisujÄ… h1-h3 z globals.css. */
+/* Pismo tytułowe jest inne niż w panelu - strona ma prawo mówić głośniej
+   niż formularze. Rozmiary nadpisują h1-h3 z globals.css. */
 .strona h1,
 .strona h2,
 .strona h3 {
@@ -66,7 +66,7 @@
   padding-inline: 22px;
 }
 
-/* WÄ…ska kolumna stoi przy lewej krawÄ™dzi wspĂłlnej siatki, nie na Ĺ›rodku okna. */
+/* Wąska kolumna stoi przy lewej krawędzi wspólnej siatki, nie na środku okna. */
 .waska {
   max-width: 640px;
   margin-inline: max(22px, calc((100% - 1120px) / 2 + 22px)) auto;
@@ -100,7 +100,7 @@
   margin: 10px 22px;
 }
 
-/* --- Przyciski: rzadkie, wiÄ™c z wyraĹşniejszÄ… ramkÄ… niĹĽ w panelu --- */
+/* --- Przyciski: rzadkie, więc z wyraźniejszą ramką niż w panelu --- */
 
 .przycisk {
   display: inline-flex;
@@ -142,14 +142,14 @@
   margin-bottom: 18px;
 }
 
-/* GoĹ‚y odnoĹ›nik obok przyciskĂłw. Globals zdejmuje podkreĹ›lenie odnoĹ›nikĂłw,
-   a tutaj bez niego zostaĹ‚by sam zielony napis bez zaproszenia do klikniÄ™cia. */
+/* Goły odnośnik obok przycisków. Globals zdejmuje podkreślenie odnośników,
+   a tutaj bez niego zostałby sam zielony napis bez zaproszenia do kliknięcia. */
 .zwyklyOdnosnik {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-/* --- Pasek gĂłrny: bez tĹ‚a i bez kreski, trzyma go sam odstÄ™p --- */
+/* --- Pasek górny: bez tła i bez kreski, trzyma go sam odstęp --- */
 
 .naglowek {
   display: flex;
@@ -245,10 +245,10 @@
 }
 
 /*
-  Na wÄ…skim ekranie kreski nie ma wcale. W jednej kolumnie zostawaĹ‚ z niej
-  uciÄ™ty kawaĹ‚ek Ĺ‚uku bez poczÄ…tku i koĹ„ca, wiszÄ…cy w pustym, 130-pikselowym
-  pasie nad nagĹ‚Ăłwkiem. Rysunek ma sens dopiero obok tekstu, wiÄ™c wraca
-  razem z ukĹ‚adem dwukolumnowym.
+  Na wąskim ekranie kreski nie ma wcale. W jednej kolumnie zostawał z niej
+  ucięty kawałek łuku bez początku i końca, wiszący w pustym, 130-pikselowym
+  pasie nad nagłówkiem. Rysunek ma sens dopiero obok tekstu, więc wraca
+  razem z układem dwukolumnowym.
 */
 .gest {
   display: none;
@@ -296,8 +296,8 @@
   margin-bottom: 26px;
 }
 
-/* PodkreĹ›lenie przyklejone do samego sĹ‚owa, wiÄ™c nie rozjedzie siÄ™ przy
-   ĹĽadnej szerokoĹ›ci okna ani po zmianie jÄ™zyka. */
+/* Podkreślenie przyklejone do samego słowa, więc nie rozjedzie się przy
+   żadnej szerokości okna ani po zmianie języka. */
 .podkreslone {
   position: relative;
   white-space: nowrap;
@@ -313,9 +313,9 @@
   pointer-events: none;
 }
 
-/* Kreska w hero kreĹ›li siÄ™ raz przy wczytaniu. Tylko ona siÄ™ rusza i tylko
-   u ludzi, ktĂłrzy nie prosili o spokĂłj (globals.css i tak zeruje animacje
-   przy prefers-reduced-motion, ale nie ma co na tym polegaÄ‡ w ciemno). */
+/* Kreska w hero kreśli się raz przy wczytaniu. Tylko ona się rusza i tylko
+   u ludzi, którzy nie prosili o spokój (globals.css i tak zeruje animacje
+   przy prefers-reduced-motion, ale nie ma co na tym polegać w ciemno). */
 @media (prefers-reduced-motion: no-preference) {
   .gestKreska {
     stroke-dasharray: 1;
@@ -330,7 +330,7 @@
   }
 }
 
-/* --- Cztery rodzaje notatek: cztery pasma, kaĹĽde inne --- */
+/* --- Cztery rodzaje notatek: cztery pasma, każde inne --- */
 
 .rodzaje {
   padding-block: 0 48px;
@@ -375,9 +375,9 @@
   color: var(--text);
 }
 
-/* Pasmo tekstu stoi w tej samej siatce co pismo odrÄ™czne, tylko niĹĽej
-   i bez oddechu wokĂłĹ‚ rysunku - trzy linijki sÄ… niskie, wiÄ™c same robiÄ…
-   przerwÄ™ miÄ™dzy domkiem a mapÄ… myĹ›li. */
+/* Pasmo tekstu stoi w tej samej siatce co pismo odręczne, tylko niżej
+   i bez oddechu wokół rysunku - trzy linijki są niskie, więc same robią
+   przerwę między domkiem a mapą myśli. */
 .pasmoTekst {
   display: grid;
   gap: 18px;
@@ -443,29 +443,29 @@
 }
 
 /*
-  Kartka z kodem leĹĽy krzywo jak domek w paĹ›mie pisma - rogi siÄ™ mijajÄ…,
-  a caĹ‚a kartka jest przechylona - ale to, co na niej stoi, jest juĹĽ
+  Kartka z kodem leży krzywo jak domek w paśmie pisma - rogi się mijają,
+  a cała kartka jest przechylona - ale to, co na niej stoi, jest już
   maszynowe: prawdziwy kod pismem maszynowym, nie kreski.
 
-  Papier jest ten sam co pod domkiem i pod kartkÄ… asystenta (--sheet),
-  wiÄ™c w jasnym motywie kartka jest jasna, a w ciemnym ciemna. WczeĹ›niej
-  byĹ‚a ciemna zawsze: miaĹ‚a zapowiadaÄ‡ motyw ciemny, ale na jasnej stronie
-  wyglÄ…daĹ‚a jak wklejka z innego serwisu. Pismo bierze barwÄ™ pisma strony,
-  a wypisana odpowiedĹş - barwÄ™ wyrĂłĹĽnienia, wiÄ™c obie zmieniajÄ… siÄ™ razem
-  z motywem i ĹĽadna nie musi juĹĽ byÄ‡ wpisana na sztywno.
+  Papier jest ten sam co pod domkiem i pod kartką asystenta (--sheet),
+  więc w jasnym motywie kartka jest jasna, a w ciemnym ciemna. Wcześniej
+  była ciemna zawsze: miała zapowiadać motyw ciemny, ale na jasnej stronie
+  wyglądała jak wklejka z innego serwisu. Pismo bierze barwę pisma strony,
+  a wypisana odpowiedź - barwę wyróżnienia, więc obie zmieniają się razem
+  z motywem i żadna nie musi już być wpisana na sztywno.
 
-  TrĂłjkÄ…t stoi w rzÄ™dzie obok kodu i NIE zawija siÄ™ pod niego.
+  Trójkąt stoi w rzędzie obok kodu i NIE zawija się pod niego.
 
-  ZawijaĹ‚ siÄ™: przy 360 px szerokoĹ›ci ekranu kod miaĹ‚ dolnÄ… granicÄ™ 220 px,
-  odstÄ™p 24 i trĂłjkÄ…t 52 - razem wiÄ™cej, niĹĽ zostawaĹ‚o w kartce. TrĂłjkÄ…t
-  schodziĹ‚ wtedy do drugiego wiersza, sam pod prawÄ… krawÄ™dĹş, a obok niego
-  zostawaĹ‚ pusty pas na caĹ‚Ä… szerokoĹ›Ä‡ kartki. Kartka rosĹ‚a przy tym dwa
-  razy, wiÄ™c i skos z clip-path (liczony w procentach wysokoĹ›ci) robiĹ‚ siÄ™
-  dwa razy wiÄ™kszy - stÄ…d ta przechylona pustka na telefonie.
+  Zawijał się: przy 360 px szerokości ekranu kod miał dolną granicę 220 px,
+  odstęp 24 i trójkąt 52 - razem więcej, niż zostawało w kartce. Trójkąt
+  schodził wtedy do drugiego wiersza, sam pod prawą krawędź, a obok niego
+  zostawał pusty pas na całą szerokość kartki. Kartka rosła przy tym dwa
+  razy, więc i skos z clip-path (liczony w procentach wysokości) robił się
+  dwa razy większy - stąd ta przechylona pustka na telefonie.
 
-  Teraz kod kurczy siÄ™ razem z kartkÄ… (min-width: 0), a gdyby komuĹ› nie
-  starczyĹ‚o miejsca na wiersz, jedzie on w bok W SAMEJ KARTCE zamiast
-  rozpychaÄ‡ stronÄ™.
+  Teraz kod kurczy się razem z kartką (min-width: 0), a gdyby komuś nie
+  starczyło miejsca na wiersz, jedzie on w bok W SAMEJ KARTCE zamiast
+  rozpychać stronę.
 */
 .wkladka {
   display: flex;
@@ -511,8 +511,8 @@
   line-height: 1.75;
   color: var(--kod-pismo);
   white-space: pre;
-  /* Ostatnia deska ratunku dla bardzo wÄ…skich ekranĂłw: wiersz jedzie w bok
-     wewnÄ…trz kartki, a nie wypycha caĹ‚ej strony. */
+  /* Ostatnia deska ratunku dla bardzo wąskich ekranów: wiersz jedzie w bok
+     wewnątrz kartki, a nie wypycha całej strony. */
   overflow-x: auto;
 }
 
@@ -528,14 +528,14 @@
   }
 }
 
-/* Napis w cudzysĹ‚owie jest cichszy od wywoĹ‚ania, znaki zachÄ™ty jeszcze
-   cichsze - to one majÄ… tĹ‚umaczyÄ‡, a nie przyciÄ…gaÄ‡ wzrok. */
+/* Napis w cudzysłowie jest cichszy od wywołania, znaki zachęty jeszcze
+   cichsze - to one mają tłumaczyć, a nie przyciągać wzrok. */
 .napis {
   color: color-mix(in srgb, var(--kod-pismo) 62%, transparent);
 }
 
-/* OdrobinÄ™ mocniej niĹĽ dotÄ…d (32%): ciemne pismo rozcieĹ„czone na jasnym
-   papierze gaĹ›nie szybciej niĹĽ jasne na ciemnym, a te trzy znaki majÄ… byÄ‡
+/* Odrobinę mocniej niż dotąd (32%): ciemne pismo rozcieńczone na jasnym
+   papierze gaśnie szybciej niż jasne na ciemnym, a te trzy znaki mają być
    widoczne w obu motywach. */
 .zacheta {
   color: color-mix(in srgb, var(--kod-pismo) 38%, transparent);
@@ -558,7 +558,7 @@
   }
 }
 
-/* --- Rozwidlenie: katalog na urzÄ…dzeniu albo konto na serwerze --- */
+/* --- Rozwidlenie: katalog na urządzeniu albo konto na serwerze --- */
 
 .wybor {
   padding-block: 40px 64px;
@@ -603,8 +603,8 @@
   margin-bottom: 0;
 }
 
-/* Konto dostaje wĹ‚asny arkusz - jaĹ›niejszÄ… kartkÄ™ poĹ‚oĹĽonÄ… na biurku,
-   tak jak arkusze w caĹ‚ym panelu. Bez ramki. */
+/* Konto dostaje własny arkusz - jaśniejszą kartkę położoną na biurku,
+   tak jak arkusze w całym panelu. Bez ramki. */
 .zKontem {
   background: var(--sheet);
   border-radius: var(--radius);
@@ -617,7 +617,7 @@
   }
 }
 
-/* --- Asystent: rysunek po lewej, tekst po prawej, jak przy mapie myĹ›li --- */
+/* --- Asystent: rysunek po lewej, tekst po prawej, jak przy mapie myśli --- */
 
 .asystent {
   padding-block: 0 64px;
@@ -655,7 +655,7 @@
   margin-bottom: 0;
 }
 
-/* --- UdostÄ™pnianie: maĹ‚a, cicha, sam tekst --- */
+/* --- Udostępnianie: mała, cicha, sam tekst --- */
 
 .udostepnianie {
   padding-block: 0 64px;
@@ -698,8 +698,8 @@
   margin-bottom: 8px;
 }
 
-/* Margines wyrĂłwnuje prawÄ… kolumnÄ™ do h2 z lewej, wiÄ™c obowiÄ…zuje tylko
-   wtedy, gdy lewa kolumna (wydanie aplikacji) naprawdÄ™ stoi obok. */
+/* Margines wyrównuje prawą kolumnę do h2 z lewej, więc obowiązuje tylko
+   wtedy, gdy lewa kolumna (wydanie aplikacji) naprawdę stoi obok. */
 @media (min-width: 880px) {
   .pobranieKolumny > div + .pobraniePrawa {
     margin-top: 62px;
