@@ -7,6 +7,7 @@ import {
   useActionState,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -25,9 +26,21 @@ import {
   hexFromArgb,
   type MindEdge,
   type MindNode,
+  type Stroke,
 } from "@/lib/document";
+import { FOLDER_COLOURS, folderColour, folderTint, lookLabel } from "@/lib/folder-look";
+import {
+  draggedFarEnough,
+  fitInkLabel,
+  hiddenDescendants,
+  inkLabelPath,
+  mindNodeTint,
+  nodeNear,
+  usesPaletteColour,
+  visibleMindNodes,
+} from "@/lib/mindmap-look";
 import { Icon } from "@/components/Icon";
-import { ToolbarMenu } from "@/components/ToolbarMenu";
+import { MenuHeading, ToolbarMenu } from "@/components/ToolbarMenu";
 import { useWords } from "@/components/LanguageProvider";
 import { mapTally, type Words } from "@/lib/i18n";
 import { SaveStatus } from "@/components/SaveStatus";
@@ -43,6 +56,7 @@ import { nodeGrowth } from "@/components/measureNodeText";
 import { arrangeMindMap, makeRoom } from "@/lib/mindmap-layout";
 import { TITLE_LIMIT } from "@/lib/note-title";
 import { BackField } from "@/components/BackField";
+import { MindInkDialog } from "@/components/MindInkDialog";
 
 type ActionResult = {
   error?: string;
@@ -59,27 +73,20 @@ const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 4;
 const MIN_W = 80;
 const MIN_H = 40;
-/** Najmniejsza wysokość planszy, zanim ResizeObserver odczyta prawdziwą. */
-const MIN_BOARD_H = 480;
+/** Rozmiar pisma w węźle - ten sam przedział co suwak w aplikacji. */
+const MIN_FONT = 8;
+const MAX_FONT = 48;
+/** Od tylu pikseli ruchu przytrzymanie tła przestaje być kliknięciem. */
+const PAN_SLOP = 4;
+/**
+ * Jak długo po wejściu na pełny ekran (i wyjściu z niego) plansza trzyma
+ * środek mapy w miejscu. Przeglądarka powiększa okno w dwóch krokach, więc
+ * jeden pomiar to za mało.
+ */
+const RECENTRE_MS = 1500;
 
 /** Pola węzła, po których hasło może przestać się mieścić w pudełku. */
 const GROWING = ["text", "font", "fontSize", "bold", "italic"] as const;
-
-/*
-  Barwy węzłów. `customColor` to liczba ARGB - dokładnie to, co trzyma plik
-  notatki i co czyta aplikacja na tablecie, więc kolor wybrany tutaj wygląda
-  tam tak samo.
-*/
-function nodeColours(words: Words): { id: string; label: string; hex: string }[] {
-  return [
-    { id: "grafit", label: words.nodeGraphite, hex: "#4a4640" },
-    { id: "morski", label: words.nodeTeal, hex: "#0f6b5c" },
-    { id: "bordo", label: words.nodeBurgundy, hex: "#a6392e" },
-    { id: "indygo", label: words.nodeIndigo, hex: "#2850a0" },
-    { id: "sloneczny", label: words.nodeSunny, hex: "#b8860b" },
-    { id: "sliwka", label: words.nodePlum, hex: "#6b3fa0" },
-  ];
-}
 
 function nodeFonts(words: Words): { id: string; label: string }[] {
   return [
@@ -89,7 +96,39 @@ function nodeFonts(words: Words): { id: string; label: string }[] {
   ];
 }
 
+/** Pole do pisania - tam klawisze należą do niego, nie do planszy. */
+function typingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  const type = (target as HTMLInputElement).type;
+  return !["button", "checkbox", "radio", "range", "color", "submit", "reset", "file"].includes(type);
+}
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/** Skróty mapy: każdy wiersz to kilka kombinacji (łamią się tylko między nimi). */
+function mapShortcuts(words: Words): [string[][], string][] {
+  return [
+    [[[words.mmKeyDoubleClick]], words.mmScDoubleClick],
+    [[["Enter"]], words.mmScEnter],
+    [[["Tab"]], words.mmScTab],
+    [[["Delete"]], words.mmScDelete],
+    [[["Ctrl", "+", "Z"]], words.undoLastThing],
+    [[["Ctrl", "+", "Y"], ["Ctrl", "+", "Shift", "+", "Z"]], words.redoWord],
+    [[[words.mmKeyDrag], [words.keyWheel]], words.mmScPan],
+    [[["Ctrl", "+", words.keyWheel]], words.scZoom],
+    [[["Esc"]], words.mmScEscape],
+    [[["Ctrl", "+", "S"]], words.save],
+  ];
+}
+
 type Snapshot = { nodes: MindNode[]; edges: MindEdge[] };
+
+/** Linia ciągnięta od węzła: jeszcze jej nie ma w mapie. */
+type DragLine = { fromId: string; x: number; y: number; targetId: string | null };
 
 /** Część notatki, którą edytor mapy scala na żywo. Widok (przesunięcie,
  *  przybliżenie) zostaje każdemu jego własny. */
@@ -133,6 +172,8 @@ export function MindMapEditor({
   newNoteFolder?: NewNoteFolder;
 }) {
   const words = useWords();
+  const english = words.locale === "en-GB";
+  const gridId = `mm-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   // safeAction: zapis, który nie doszedł do serwera (stara karta po wdrożeniu,
   // zerwane łącze), wraca jako zwykły błąd zamiast zabierać mapę z ekranem.
   const [state, submit, busy] = useActionState<ActionResult, FormData>(
@@ -148,12 +189,27 @@ export function MindMapEditor({
 
   const [nodes, setNodes] = useState<MindNode[]>(initial.nodes);
   const [edges, setEdges] = useState<MindEdge[]>(initial.edges);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initial.nodes[0]?.id ?? null,
-  );
+  // Na wejściu nic nie jest zaznaczone (jak w aplikacji) - panel węzła
+  // pojawia się dopiero po kliknięciu i nie zasłania mapy od progu.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"move" | "connect">("move");
+  /*
+    Łączenie jak w aplikacji: tryb zostaje włączony po pierwszej linii, bo
+    jedna myśl łączy się zwykle z kilkoma naraz. Źródło to węzeł zaznaczony
+    w chwili włączenia trybu - klikanie kolejnych węzłów go nie przestawia.
+  */
+  const [connecting, setConnecting] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  /** Kliknięta linia: pokazuje się przy niej „Rozłącz" (zamiast kasować od razu). */
+  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const [dragLine, setDragLine] = useState<DragLine | null>(null);
+  /** Węzeł albo jego rozmiar właśnie jedzie pod kursorem - pasek węzła znika. */
+  const [moving, setMoving] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  /** Węzeł, któremu właśnie pisze się podpis rysikiem. */
+  const [inkFor, setInkFor] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [panning, setPanning] = useState(false);
   const [viewX, setViewX] = useState(initial.viewX);
   const [viewY, setViewY] = useState(initial.viewY);
   const [zoom, setZoom] = useState(
@@ -163,14 +219,37 @@ export function MindMapEditor({
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
 
-  const drag = useRef<{ id: string; ox: number; oy: number } | null>(null);
-  const resize = useRef<{ id: string; ox: number; oy: number } | null>(null);
-  const pan = useRef<{ sx: number; sy: number; vx: number; vy: number } | null>(null);
+  const drag = useRef<{ id: string; ox: number; oy: number; moved: boolean } | null>(null);
+  const resize = useRef<{ id: string; ox: number; oy: number; moved: boolean } | null>(null);
+  const pan = useRef<{
+    pointer: number;
+    sx: number;
+    sy: number;
+    vx: number;
+    vy: number;
+    moved: boolean;
+    /** Kliknięcie lewym przyciskiem w puste miejsce odznacza węzeł. */
+    tap: boolean;
+  } | null>(null);
+  /** Palce (i inne wskaźniki) na tle planszy - dwa naraz to szczypanie. */
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; zoom: number; worldX: number; worldY: number } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barBox, setBarBox] = useState({ width: 0, height: 0 });
   const boxRef = useRef<HTMLDivElement | null>(null);
   const editingRef = useRef<HTMLTextAreaElement | null>(null);
+  const browserFullscreen = useRef(false);
+  const recentreUntil = useRef(0);
+  const boardSize = useRef({ width: 0, height: 0 });
+  /**
+   * Pisanie hasła albo wybieranie barwy z tęczy przeglądarki trwa: do historii
+   * trafia jeden krok na całe pisanie (do opuszczenia pola), a nie po jednym
+   * na literę czy mijany odcień.
+   */
+  const continuing = useRef(false);
   /*
-    Plansza ma tyle pikseli, ile naprawdę zajmuje kartka - nie sztywne 960×540.
+    Plansza ma tyle pikseli, ile naprawdę zajmuje - nie sztywne 960×540.
     Tamten kadr był znaczkiem pocztowym: przybliżanie i przesuwanie liczyły się
     do innego prostokąta niż ten na ekranie, więc mapa na WWW rozjeżdżała się
     względem tabletu (ten sam rodzaj usterki co zoom kontra pismo na Androidzie).
@@ -274,17 +353,7 @@ export function MindMapEditor({
   }
 
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
-
-  /*
-    Pasek wyglądu i pole tekstu zostają na ekranie także wtedy, gdy nic nie jest
-    zaznaczone - wtedy tylko przygasają i nie da się w nie kliknąć. Wcześniej
-    znikały i wracały przy każdym kliknięciu, przez co cała strona podskakiwała.
-  */
-  const blankNode = useMemo(() => createMindNode({ x: 0, y: 0, text: "" }), []);
-  const lastSelected = useRef<MindNode | null>(null);
-  if (selected) lastSelected.current = selected;
-  const shown = selected ?? lastSelected.current ?? blankNode;
-  const idle = !selected;
+  const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
 
   const worldView = useMemo(
     () => ({
@@ -301,6 +370,13 @@ export function MindMapEditor({
   const viewRef = useRef({ viewX, viewY, zoom, boardW, boardH });
   viewRef.current = { viewX, viewY, zoom, boardW, boardH };
 
+  /*
+    Pomiar planszy. Po wejściu na pełny ekran i po wyjściu z niego środek mapy
+    zostaje w miejscu - plansza rośnie albo maleje dookoła tego, na co się
+    patrzyło, zamiast odsłaniać wszystko od lewego górnego rogu. Zwykła zmiana
+    okna zostawia kadr w spokoju: inaczej samo otwarcie mapy (dociągnięte
+    pismo, pasek przewijania) przestawiałoby zapisany widok i budziło zapis.
+  */
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -309,6 +385,18 @@ export function MindMapEditor({
       const width = box.clientWidth;
       const height = box.clientHeight;
       if (width <= 0 || height <= 0) return;
+      const before = boardSize.current;
+      boardSize.current = { width, height };
+      if (
+        before.width > 0 &&
+        before.height > 0 &&
+        (before.width !== width || before.height !== height) &&
+        performance.now() < recentreUntil.current
+      ) {
+        const current = viewRef.current.zoom;
+        setViewX((x) => x + (before.width - width) / (2 * current));
+        setViewY((y) => y + (before.height - height) / (2 * current));
+      }
       setBoardW((prev) => (prev === width ? prev : width));
       setBoardH((prev) => (prev === height ? prev : height));
     };
@@ -318,6 +406,85 @@ export function MindMapEditor({
     observer.observe(box);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const width = bar.offsetWidth;
+    const height = bar.offsetHeight;
+    if (width !== barBox.width || height !== barBox.height) setBarBox({ width, height });
+  });
+
+  /*
+    Na telefonie pasek węzła leży na dole planszy całą szerokością - jak
+    panel w aplikacji - i potrafi zasłonić węzeł, którego właśnie dotknięto.
+    Po zaznaczeniu plansza zjeżdża tak, żeby węzeł wypadł na środku tego, co
+    z niej zostało. Gdy widać go w całości, nic się nie rusza.
+  */
+  useEffect(() => {
+    if (!selectedId || !window.matchMedia("(max-width: 600px)").matches) return;
+    const node = nodes.find((entry) => entry.id === selectedId);
+    const { viewY: top, zoom: current, boardH: screenH } = viewRef.current;
+    if (!node || screenH <= 0) return;
+    const free = screenH - 132;
+    const height = (node.height ?? 64) * current;
+    const y = (node.y - top) * current;
+    if (free <= height || (y >= 8 && y + height <= free)) return;
+    setViewY(node.y - (free - height) / 2 / current);
+    // Tylko przy zmianie zaznaczenia - przesuwanie węzła nie ma szarpać planszą.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  // --- Pełny ekran ---
+
+  function enterFullscreen() {
+    recentreUntil.current = performance.now() + RECENTRE_MS;
+    setFullscreen(true);
+    const element = document.documentElement;
+    if (!document.fullscreenElement && element.requestFullscreen) {
+      element
+        .requestFullscreen()
+        .then(() => {
+          browserFullscreen.current = true;
+        })
+        .catch(() => {
+          // Telefon albo przeglądarka bez trybu pełnoekranowego - zostaje
+          // sama plansza na całe okno.
+        });
+    }
+  }
+
+  const leaveFullscreen = useCallback(() => {
+    recentreUntil.current = performance.now() + RECENTRE_MS;
+    setFullscreen(false);
+    if (document.fullscreenElement && browserFullscreen.current) {
+      browserFullscreen.current = false;
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  // Esc w przeglądarce zamyka jej pełny ekran - zamykamy wtedy i swój.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement && browserFullscreen.current) {
+        browserFullscreen.current = false;
+        recentreUntil.current = performance.now() + RECENTRE_MS;
+        setFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Pod planszą na cały ekran strona nie może się przewijać.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, [fullscreen]);
 
   // --- Historia zmian ---
 
@@ -377,34 +544,60 @@ export function MindMapEditor({
     });
   }
 
+  /** Zmiana w trwającym pisaniu albo wybieraniu barwy - jeden krok historii. */
+  function continueEdit(id: string, patch: Partial<MindNode>) {
+    updateNode(id, patch, continuing.current);
+    continuing.current = true;
+  }
+
+  const endContinuing = () => {
+    continuing.current = false;
+  };
+
   /** Ta sama zmiana w trakcie ciągnięcia - bez zapisu do historii co klatkę. */
   function nudgeNode(id: string, patch: Partial<MindNode>) {
     setNodes((list) => list.map((node) => (node.id === id ? { ...node, ...patch } : node)));
   }
 
+  function select(id: string | null) {
+    setSelectedId(id);
+    setSelectedEdge(null);
+    if (id === null || id !== editingId) setEditingId(null);
+  }
+
   function addNodeAt(x: number, y: number) {
     remember();
-    const node = createMindNode({ x, y, text: words.newNodeText });
+    const node = createMindNode({ x: Math.round(x), y: Math.round(y), text: words.newNodeText });
     setNodes((list) => [...list, node]);
     setSelectedId(node.id);
+    setSelectedEdge(null);
     setEditingId(node.id);
+  }
+
+  /** Nowy węzeł w wyglądzie rodzica - jak addChild w aplikacji. */
+  function styledLike(parent: MindNode, x: number, y: number): MindNode {
+    return createMindNode({
+      x: Math.round(x),
+      y: Math.round(y),
+      colorId: parent.colorId,
+      customColor: parent.customColor,
+      shape: parent.shape,
+      font: parent.font,
+      fontSize: parent.fontSize,
+      align: parent.align,
+      text: "",
+    });
   }
 
   function addChild() {
     if (!selected) return;
     remember();
     const siblings = edges.filter((edge) => edge.fromId === selected.id).length;
-    const child = createMindNode({
-      x: selected.x + (selected.width ?? 160) + GAP_X,
-      y: selected.y + siblings * ((selected.height ?? 64) + GAP_Y),
-      colorId: selected.colorId,
-      customColor: selected.customColor,
-      shape: selected.shape,
-      font: selected.font,
-      fontSize: selected.fontSize,
-      align: selected.align,
-      text: "",
-    });
+    const child = styledLike(
+      selected,
+      selected.x + (selected.width ?? 160) + GAP_X,
+      selected.y + siblings * ((selected.height ?? 64) + GAP_Y),
+    );
     setNodes((list) => [...list, child]);
     setEdges((list) => [...list, createMindEdge(selected.id, child.id)]);
     setSelectedId(child.id);
@@ -415,17 +608,7 @@ export function MindMapEditor({
     if (!selected) return;
     const parent = edges.find((edge) => edge.toId === selected.id)?.fromId;
     remember();
-    const twin = createMindNode({
-      x: selected.x,
-      y: selected.y + (selected.height ?? 64) + GAP_Y,
-      colorId: selected.colorId,
-      customColor: selected.customColor,
-      shape: selected.shape,
-      font: selected.font,
-      fontSize: selected.fontSize,
-      align: selected.align,
-      text: "",
-    });
+    const twin = styledLike(selected, selected.x, selected.y + (selected.height ?? 64) + GAP_Y);
     setNodes((list) => [...list, twin]);
     if (parent) setEdges((list) => [...list, createMindEdge(parent, twin.id)]);
     setSelectedId(twin.id);
@@ -439,52 +622,95 @@ export function MindMapEditor({
     setEdges((list) =>
       list.filter((edge) => edge.fromId !== selectedId && edge.toId !== selectedId),
     );
+    if (connectFrom === selectedId) stopConnecting();
     setSelectedId(null);
     setEditingId(null);
   }
 
+  // --- Linie ---
+
+  function connect(fromId: string, toId: string) {
+    const exists = edges.some(
+      (edge) =>
+        (edge.fromId === fromId && edge.toId === toId) ||
+        (edge.fromId === toId && edge.toId === fromId),
+    );
+    if (exists) return;
+    remember();
+    setEdges((list) => [...list, createMindEdge(fromId, toId)]);
+  }
+
+  function disconnect(edgeId: string) {
+    remember();
+    setEdges((list) => list.filter((edge) => edge.id !== edgeId));
+    if (selectedEdge === edgeId) setSelectedEdge(null);
+  }
+
+  function toggleConnecting() {
+    if (connecting) {
+      stopConnecting();
+      return;
+    }
+    if (!selectedId) return;
+    setConnecting(true);
+    setConnectFrom(selectedId);
+    setEditingId(null);
+  }
+
+  function stopConnecting() {
+    setConnecting(false);
+    setConnectFrom(null);
+  }
+
+  /*
+    Puszczenie linii ciągniętej od węzła: na innym węźle łączy, na pustym
+    miejscu (dość daleko od źródła) stawia tam nowy węzeł w wyglądzie
+    źródła, z punktem puszczenia w jego środku - jak w aplikacji.
+  */
+  function finishDragLine(line: DragLine) {
+    setDragLine(null);
+    if (line.targetId) {
+      connect(line.fromId, line.targetId);
+      return;
+    }
+    const from = byId.get(line.fromId);
+    if (!from || !draggedFarEnough(from, line.x, line.y)) return;
+    remember();
+    const width = from.width ?? 160;
+    const height = from.height ?? 64;
+    const child = { ...styledLike(from, line.x - width / 2, line.y - height / 2), width, height };
+    setNodes((list) => [...list, child]);
+    setEdges((list) => [...list, createMindEdge(from.id, child.id)]);
+    setSelectedId(child.id);
+    setEditingId(child.id);
+  }
+
   // --- Gałęzie i zwijanie ---
 
-  const childrenOf = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const edge of edges) {
-      map.set(edge.fromId, [...(map.get(edge.fromId) ?? []), edge.toId]);
-    }
-    return map;
+  const childCount = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const edge of edges) count.set(edge.fromId, (count.get(edge.fromId) ?? 0) + 1);
+    return count;
   }, [edges]);
 
-  /** Węzły schowane pod zwiniętym rodzicem. */
-  const hidden = useMemo(() => {
-    const away = new Set<string>();
-    const walk = (id: string) => {
-      for (const child of childrenOf.get(id) ?? []) {
-        if (away.has(child)) continue;
-        away.add(child);
-        walk(child);
-      }
-    };
-    for (const node of nodes) {
-      if (node.collapsed) walk(node.id);
-    }
-    return away;
-  }, [nodes, childrenOf]);
-
-  const visibleNodes = nodes.filter((node) => !hidden.has(node.id));
+  /** Węzły, do których prowadzi jakaś linia - reszta to tematy główne. */
+  const hasParent = useMemo(() => new Set(edges.map((edge) => edge.toId)), [edges]);
+  const visible = useMemo(() => visibleMindNodes(nodes, edges), [nodes, edges]);
+  const visibleNodes = useMemo(
+    () => nodes.filter((node) => visible.has(node.id)),
+    [nodes, visible],
+  );
   const visibleEdges = edges.filter(
-    (edge) => !hidden.has(edge.fromId) && !hidden.has(edge.toId),
+    (edge) => visible.has(edge.fromId) && visible.has(edge.toId),
   );
 
   /*
     Rozkłada mapę promieniście: temat główny w środku, gałęzie dookoła.
 
     Układ liczy `lib/mindmap-layout.ts` - ten sam, którego używa KajetAI po
-    swoich zmianach. Wcześniej były dwa osobne rachunki, jeden tu i jeden na
-    serwerze, i mapa układana przyciskiem wyglądała inaczej niż ta ułożona
-    przez asystenta.
-
-    Przy okazji każdy węzeł jest domierzany: „Rozłóż" to naturalny moment na
-    naprawienie pudełek, w których hasło nie mieściło się od dawna - na
-    przykład takich narysowanych na tablecie.
+    swoich zmianach. Przy okazji każdy węzeł jest domierzany: „Rozmieść" to
+    naturalny moment na naprawienie pudełek, w których hasło nie mieściło się
+    od dawna - na przykład takich narysowanych na tablecie.
   */
   function arrange() {
     remember();
@@ -514,10 +740,7 @@ export function MindMapEditor({
     const pad = 40;
     const width = right - left + pad * 2;
     const height = bottom - top + pad * 2;
-    const next = Math.min(
-      MAX_ZOOM,
-      Math.max(MIN_ZOOM, Math.min(screenW / width, screenH / height)),
-    );
+    const next = clamp(Math.min(screenW / width, screenH / height), MIN_ZOOM, MAX_ZOOM);
     setZoom(next);
     setViewX(left - pad - (screenW / next - width) / 2);
     setViewY(top - pad - (screenH / next - height) / 2);
@@ -527,10 +750,10 @@ export function MindMapEditor({
     Mapa zapisuje razem z węzłami położenie kadru (viewX, viewY, zoom). Kadr
     dobrany na tablecie nie musi jednak pasować do okna na komputerze - płótno
     ma tu inny rozmiar i inne proporcje - więc mapa potrafiła otworzyć się na
-    pustym miejscu: na tablecie węzły widać, na WWW biała plansza.
+    pustym miejscu: na tablecie węzły widać, na WWW pusta plansza.
 
     Przy otwarciu sprawdzamy więc, czy w kadrze w ogóle coś stoi. Jeśli nie,
-    pokazujemy całość - to samo, co robi przycisk „Zmieść całość". Kadr
+    pokazujemy całość - to samo, co robi przycisk „Dopasuj do okna". Kadr
     zapisany sensownie zostaje nietknięty.
   */
   const framed = useRef(false);
@@ -538,18 +761,19 @@ export function MindMapEditor({
   useEffect(() => {
     if (framed.current) return;
     // Dopiero po pierwszym pomiarze planszy - inaczej kadr liczyłby się do
-    // pustego prostokąta i „Zmieść całość" trafiałoby w nic.
+    // pustego prostokąta i dopasowanie trafiałoby w nic.
     if (worldView.width <= 0 || worldView.height <= 0) return;
     framed.current = true;
     if (visibleNodes.length === 0) return;
-    const somethingInFrame = visibleNodes.some(
-      (node) =>
-        node.x < worldView.left + worldView.width &&
-        node.x + (node.width ?? 160) > worldView.left &&
-        node.y < worldView.top + worldView.height &&
-        node.y + (node.height ?? 64) > worldView.top,
-    );
-    if (!somethingInFrame) {
+    const inFrame = (node: MindNode) =>
+      node.x < worldView.left + worldView.width &&
+      node.x + (node.width ?? 160) > worldView.left &&
+      node.y < worldView.top + worldView.height &&
+      node.y + (node.height ?? 64) > worldView.top;
+    // Na telefonie plansza jest wąska, a kadr zapisany na tablecie pokazywał
+    // ledwie brzeg mapy - tam od razu widać całość.
+    const phone = window.matchMedia("(max-width: 600px)").matches;
+    if (phone ? !visibleNodes.every(inFrame) : !visibleNodes.some(inFrame)) {
       refit.current = true;
       fitToView();
     }
@@ -566,11 +790,11 @@ export function MindMapEditor({
 
   // --- Przybliżanie ---
 
-  const zoomAt = useCallback((factor: number, relX = 0.5, relY = 0.5) => {
+  const zoomAt = useCallback((factor: number, relX = 0.5, relY = 0.5, absolute?: number) => {
     const { viewX: vx, viewY: vy, zoom: current, boardW: screenW, boardH: screenH } =
       viewRef.current;
     if (screenW <= 0 || screenH <= 0) return;
-    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current * factor));
+    const next = clamp(absolute ?? current * factor, MIN_ZOOM, MAX_ZOOM);
     if (next === current) return;
     const worldX = vx + relX * (screenW / current);
     const worldY = vy + relY * (screenH / current);
@@ -580,42 +804,54 @@ export function MindMapEditor({
   }, []);
 
   /*
-    Kółko myszy. React wiesza `onWheel` biernie, więc `preventDefault()` z niego
-    nic nie daje i Ctrl+kółko przybliżało całą stronę zamiast mapy. Nasłuch
-    zakładamy więc wprost, z passive: false.
+    Kółko myszy i gładzik. React wiesza `onWheel` biernie, więc
+    `preventDefault()` z niego nic nie daje - nasłuch zakładamy wprost, z
+    passive: false.
 
-    Ctrl (albo Cmd) + kółko przybliża mapę, Shift + kółko przesuwa ją w bok.
-    Samo kółko zostawiamy stronie, żeby dało się przewinąć obok edytora.
+    Jak na tablicy (i w notatce odręcznej): kółko przesuwa planszę, z Shiftem
+    w bok, gładzik dwoma palcami w każdą stronę, a Ctrl (albo Cmd) + kółko
+    i szczypanie gładzika przybliża w miejscu kursora. Nad panelem węzła
+    kółko przewija panel.
   */
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
 
     const onWheel = (event: WheelEvent) => {
+      const overlay = (event.target as Element | null)?.closest?.("[data-mm-overlay]");
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
+        if (overlay) return;
         const target = svgRef.current ?? box;
         const rect = target.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
+        const step = Math.exp(-clamp(event.deltaY, -50, 50) / 250);
         zoomAt(
-          event.deltaY > 0 ? 0.9 : 1.1,
+          step,
           (event.clientX - rect.left) / rect.width,
           (event.clientY - rect.top) / rect.height,
         );
         return;
       }
-      if (event.shiftKey) {
-        event.preventDefault();
-        const { zoom: current } = viewRef.current;
-        setViewX((x) => x + event.deltaY / current);
+      if (overlay) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.clientHeight : 1;
+      let dx = event.deltaX * unit;
+      let dy = event.deltaY * unit;
+      if (event.shiftKey && dx === 0) {
+        dx = dy;
+        dy = 0;
       }
+      const { zoom: current } = viewRef.current;
+      setViewX((x) => x + dx / current);
+      setViewY((y) => y + dy / current);
     };
 
     box.addEventListener("wheel", onWheel, { passive: false });
     return () => box.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
-  // --- Mysz na płótnie ---
+  // --- Wskaźnik na planszy ---
 
   const clientToSvg = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -629,9 +865,17 @@ export function MindMapEditor({
     return { x: local.x, y: local.y };
   }, []);
 
-  function beginPan(event: React.PointerEvent) {
-    pan.current = { sx: event.clientX, sy: event.clientY, vx: viewX, vy: viewY };
-    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+  function beginPan(event: React.PointerEvent, tap: boolean) {
+    pan.current = {
+      pointer: event.pointerId,
+      sx: event.clientX,
+      sy: event.clientY,
+      vx: viewX,
+      vy: viewY,
+      moved: false,
+      tap,
+    };
+    svgRef.current?.setPointerCapture?.(event.pointerId);
   }
 
   function onNodePointerDown(event: React.PointerEvent, id: string) {
@@ -639,103 +883,192 @@ export function MindMapEditor({
     if (editingId === id) return;
 
     if (event.ctrlKey || event.metaKey || event.button === 1) {
-      beginPan(event);
+      event.preventDefault();
+      beginPan(event, false);
       return;
     }
+    if (event.button !== 0) return;
 
-    setSelectedId(id);
-    setEditingId(null);
-
-    if (mode === "connect") {
-      if (!connectFrom) {
-        setConnectFrom(id);
+    if (connecting) {
+      const from = connectFrom ?? selectedId;
+      if (from && from !== id) {
+        connect(from, id);
         return;
       }
-      if (connectFrom !== id) {
-        const exists = edges.some(
-          (edge) =>
-            (edge.fromId === connectFrom && edge.toId === id) ||
-            (edge.fromId === id && edge.toId === connectFrom),
-        );
-        if (!exists) {
-          remember();
-          setEdges((list) => [...list, createMindEdge(connectFrom, id)]);
-        }
-      }
-      setConnectFrom(null);
-      setMode("move");
-      return;
     }
 
+    select(id);
     const point = clientToSvg(event.clientX, event.clientY);
-    const node = nodes.find((entry) => entry.id === id);
+    const node = byId.get(id);
     if (!node) return;
-    remember();
-    drag.current = { id, ox: point.x - node.x, oy: point.y - node.y };
-    (event.target as Element).setPointerCapture?.(event.pointerId);
+    drag.current = { id, ox: point.x - node.x, oy: point.y - node.y, moved: false };
+    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
   }
 
   function onResizePointerDown(event: React.PointerEvent, id: string) {
     event.stopPropagation();
+    if (event.button !== 0) return;
     const point = clientToSvg(event.clientX, event.clientY);
-    const node = nodes.find((entry) => entry.id === id);
+    const node = byId.get(id);
     if (!node) return;
-    remember();
     resize.current = {
       id,
       ox: point.x - (node.x + (node.width ?? 160)),
       oy: point.y - (node.y + (node.height ?? 64)),
+      moved: false,
     };
-    (event.target as Element).setPointerCapture?.(event.pointerId);
+    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+  }
+
+  function onConnectPointerDown(event: React.PointerEvent, id: string) {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const node = byId.get(id);
+    if (!node) return;
+    setEditingId(null);
+    setDragLine({
+      fromId: id,
+      x: node.x + (node.width ?? 160),
+      y: node.y + (node.height ?? 64) / 2,
+      targetId: null,
+    });
+    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
   }
 
   function onBackgroundPointerDown(event: React.PointerEvent) {
     if (event.button !== 0 && event.button !== 1) return;
-    if (event.ctrlKey || event.metaKey || event.button === 1) {
-      event.preventDefault();
-      beginPan(event);
+    if (event.button === 1) event.preventDefault();
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    // Drugi palec na tle: zamiast przesuwania - szczypanie.
+    if (pointers.current.size === 2) {
+      const svg = svgRef.current;
+      const [a, b] = [...pointers.current.values()];
+      const rect = svg?.getBoundingClientRect();
+      if (svg && rect) {
+        const midX = (a.x + b.x) / 2 - rect.left;
+        const midY = (a.y + b.y) / 2 - rect.top;
+        pinch.current = {
+          distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          zoom,
+          worldX: viewX + midX / zoom,
+          worldY: viewY + midY / zoom,
+        };
+        svg.setPointerCapture?.(event.pointerId);
+      }
+      pan.current = null;
       return;
     }
-    setSelectedId(null);
-    setEditingId(null);
-    setConnectFrom(null);
+    beginPan(event, event.button === 0 && !event.ctrlKey && !event.metaKey);
   }
 
   function onPointerMove(event: React.PointerEvent) {
-    if (pan.current) {
+    if (pointers.current.has(event.pointerId)) {
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+
+    if (pinch.current && pointers.current.size >= 2) {
       const svg = svgRef.current;
-      if (!svg) return;
-      const rect = svg.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const scaleX = worldView.width / rect.width;
-      const scaleY = worldView.height / rect.height;
-      setViewX(pan.current.vx - (event.clientX - pan.current.sx) * scaleX);
-      setViewY(pan.current.vy - (event.clientY - pan.current.sy) * scaleY);
+      const rect = svg?.getBoundingClientRect();
+      if (!rect) return;
+      const [a, b] = [...pointers.current.values()];
+      const start = pinch.current;
+      const next = clamp(
+        (start.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / start.distance,
+        MIN_ZOOM,
+        MAX_ZOOM,
+      );
+      const midX = (a.x + b.x) / 2 - rect.left;
+      const midY = (a.y + b.y) / 2 - rect.top;
+      setZoom(next);
+      setViewX(start.worldX - midX / next);
+      setViewY(start.worldY - midY / next);
+      return;
+    }
+
+    if (dragLine) {
+      const point = clientToSvg(event.clientX, event.clientY);
+      setDragLine({
+        ...dragLine,
+        x: point.x,
+        y: point.y,
+        targetId: nodeNear(visibleNodes, point.x, point.y, dragLine.fromId),
+      });
+      return;
+    }
+
+    const held = pan.current;
+    if (held && held.pointer === event.pointerId) {
+      const dx = event.clientX - held.sx;
+      const dy = event.clientY - held.sy;
+      if (!held.moved) {
+        if (Math.hypot(dx, dy) < PAN_SLOP) return;
+        held.moved = true;
+        setPanning(true);
+      }
+      setViewX(held.vx - dx / zoom);
+      setViewY(held.vy - dy / zoom);
       return;
     }
 
     if (resize.current) {
       const point = clientToSvg(event.clientX, event.clientY);
-      const { id, ox, oy } = resize.current;
-      const node = nodes.find((entry) => entry.id === id);
+      const current = resize.current;
+      const node = byId.get(current.id);
       if (!node) return;
-      nudgeNode(id, {
-        width: Math.max(MIN_W, Math.round(point.x - ox - node.x)),
-        height: Math.max(MIN_H, Math.round(point.y - oy - node.y)),
+      if (!current.moved) {
+        current.moved = true;
+        setMoving(true);
+        remember();
+      }
+      nudgeNode(current.id, {
+        width: Math.max(MIN_W, Math.round(point.x - current.ox - node.x)),
+        height: Math.max(MIN_H, Math.round(point.y - current.oy - node.y)),
       });
       return;
     }
 
-    if (!drag.current) return;
+    const held2 = drag.current;
+    if (!held2) return;
     const point = clientToSvg(event.clientX, event.clientY);
-    const { id, ox, oy } = drag.current;
-    nudgeNode(id, { x: Math.round(point.x - ox), y: Math.round(point.y - oy) });
+    const x = Math.round(point.x - held2.ox);
+    const y = Math.round(point.y - held2.oy);
+    if (!held2.moved) {
+      const node = byId.get(held2.id);
+      if (node && Math.abs(node.x - x) < 2 && Math.abs(node.y - y) < 2) return;
+      held2.moved = true;
+      setMoving(true);
+      // Do historii dopiero prawdziwe przesunięcie - samo kliknięcie w węzeł
+      // nie zostawia pustego kroku do cofania.
+      remember();
+    }
+    nudgeNode(held2.id, { x, y });
   }
 
-  function onPointerUp() {
+  function endGestures(event: React.PointerEvent, finish: boolean) {
+    pointers.current.delete(event.pointerId);
+    if (pinch.current) {
+      if (pointers.current.size < 2) pinch.current = null;
+      pan.current = null;
+      setPanning(false);
+      return;
+    }
+    if (dragLine) {
+      if (finish) finishDragLine(dragLine);
+      else setDragLine(null);
+    }
+    const held = pan.current;
+    if (held && held.pointer === event.pointerId) {
+      if (finish && !held.moved && held.tap) {
+        // Kliknięcie w puste miejsce odznacza węzeł i linię.
+        select(null);
+      }
+      pan.current = null;
+      setPanning(false);
+    }
     drag.current = null;
     resize.current = null;
-    pan.current = null;
+    setMoving(false);
   }
 
   // --- Klawiatura ---
@@ -747,9 +1080,39 @@ export function MindMapEditor({
     }
   }, [editingId]);
 
+  /** Esc cofa się o jeden krok: linia, łączenie, zaznaczenie, pełny ekran. */
+  function escape(): boolean {
+    if (dragLine) {
+      setDragLine(null);
+      return true;
+    }
+    if (connecting) {
+      stopConnecting();
+      return true;
+    }
+    if (selectedEdge) {
+      setSelectedEdge(null);
+      return true;
+    }
+    if (selectedId) {
+      select(null);
+      return true;
+    }
+    if (fullscreen) {
+      leaveFullscreen();
+      return true;
+    }
+    return false;
+  }
+
   function onCanvasKeyDown(event: React.KeyboardEvent) {
     if (editingId) return;
+    if (event.key === "Escape") {
+      if (escape()) event.preventDefault();
+      return;
+    }
     if (event.key === "Tab") {
+      if (!selected) return;
       event.preventDefault();
       addChild();
       return;
@@ -761,20 +1124,135 @@ export function MindMapEditor({
     }
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      deleteSelected();
+      if (selectedEdge) disconnect(selectedEdge);
+      else deleteSelected();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && key === "z") {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && key === "y") {
+      event.preventDefault();
+      redo();
     }
   }
 
-  const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const canvasCursor = mode === "connect" ? "crosshair" : "default";
-  const nodeColour = (node: MindNode) =>
-    node.customColor ? displayInkColor(node.customColor) : "var(--accent)";
+  // Na pełnym ekranie Esc działa także wtedy, gdy skupienie jest na przycisku
+  // paska, a nie na planszy. Pola do pisania i okienko podpisu mają swoje Esc.
+  const onWindowKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onWindowKey.current = (event: KeyboardEvent) => {
+    if (!fullscreen || inkFor || event.key !== "Escape" || event.defaultPrevented) return;
+    if (typingTarget(event.target)) return;
+    if (escape()) event.preventDefault();
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onWindowKey.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  // --- Wygląd ---
+
+  const px = 1 / zoom;
+  /*
+    Siatka kropek jak na tablicy: przesuwa się i skaluje razem z mapą, więc
+    widać, że plansza jedzie. Odstęp skacze o połowę albo dwa razy, żeby na
+    ekranie zostawał między 16 a 40 pikseli - przy oddaleniu kropki nie
+    zlewają się w szarą plamę.
+  */
+  let gridStep = 24;
+  while (gridStep * zoom < 16) gridStep *= 2;
+  while (gridStep * zoom > 40) gridStep /= 2;
+  const fonts = nodeFonts(words);
+  const nodeName = (node: MindNode | undefined) =>
+    node?.text?.trim() ? node.text.trim() : words.nodeWithoutName;
+
+  const connections = selected
+    ? edges.flatMap((edge) => {
+        const other =
+          edge.fromId === selected.id
+            ? byId.get(edge.toId)
+            : edge.toId === selected.id
+              ? byId.get(edge.fromId)
+              : undefined;
+        return other ? [{ edge, other }] : [];
+      })
+    : [];
+
+  const aligns = [
+    ["left", "format_align_left", words.alignLeft],
+    ["center", "format_align_center", words.alignCentre],
+    ["right", "format_align_right", words.alignRight],
+  ] as const;
+  const alignIcon = (aligns.find(([value]) => value === (selected?.align ?? "center")) ?? aligns[1])[1];
+
+  /*
+    Pasek węzła stoi nad węzłem, na środku jego szerokości. Gdy nad węzłem
+    nie ma miejsca (węzeł przy górnej krawędzi planszy), schodzi pod niego.
+    Nigdy nie wychodzi poza planszę.
+  */
+  let barPlace: React.CSSProperties = {};
+  // Pasek w dolnej połowie planszy otwiera menu w górę - inaczej wyszłyby
+  // pod krawędź ekranu (na telefonie pasek leży na samym dole zawsze).
+  let barLow = false;
+  if (selected) {
+    const width = (selected.width ?? 160) * zoom;
+    const height = (selected.height ?? 64) * zoom;
+    const left = (selected.x - viewX) * zoom;
+    const top = (selected.y - viewY) * zoom;
+    const gap = 14;
+    let y = top - gap - barBox.height;
+    if (y < 8) y = top + height + gap + ((childCount.get(selected.id) ?? 0) > 0 ? 22 : 0);
+    barPlace = {
+      left: clamp(left + width / 2 - barBox.width / 2, 8, Math.max(8, boardW - barBox.width - 8)),
+      top: clamp(y, 8, Math.max(8, boardH - barBox.height - 8)),
+    };
+    barLow = (barPlace.top as number) > boardH / 2;
+  }
+
+  const pickedEdge = selectedEdge ? edges.find((edge) => edge.id === selectedEdge) : undefined;
+  const banner = dragLine
+    ? dragLine.targetId
+      ? words.releaseToConnect
+      : words.releaseOnEmpty
+    : connecting
+      ? words.connectHint
+      : null;
+
+  const titleField = (
+    <input
+      id="title"
+      name="title"
+      type="text"
+      value={noteTitle}
+      onChange={(event) => setNoteTitle(event.target.value)}
+      maxLength={TITLE_LIMIT}
+      placeholder={words.untitled}
+      aria-label={fullscreen ? words.noteTitle : undefined}
+    />
+  );
+  const saveButton = (
+    <button type="submit" className={fullscreen ? "compact primary" : "primary"} disabled={busy}>
+      <Icon name="save" size={18} />
+      {busy ? words.savingWord : saved.noteId ? words.save : submitLabel}
+    </button>
+  );
+  const saveStatus = (
+    <SaveStatus
+      busy={busy}
+      dirty={dirty}
+      saved={saved.saved}
+      autosaves={autosaves}
+      autoSaveOff={!autoSave}
+      error={shownError}
+    />
+  );
+
+  const inkNode = inkFor ? byId.get(inkFor) : undefined;
 
   return (
     <form
@@ -783,8 +1261,7 @@ export function MindMapEditor({
         event.preventDefault();
         saveNow();
       }}
-      className="sheet"
-      style={{ padding: "22px 24px" }}
+      className={`sheet mm-editor${fullscreen ? " mm-fullscreen" : ""}`}
     >
       {saved.noteId ? <input type="hidden" name="noteId" value={saved.noteId} /> : null}
       {saved.version != null ? (
@@ -794,93 +1271,105 @@ export function MindMapEditor({
       <BackField />
       <input type="hidden" name="mindMapJson" value={payload} />
 
-      <div className="field">
-        <div className="field-head">
-          <label htmlFor="title">{words.noteTitle}</label>
+      {fullscreen ? (
+        <div className="hw-topbar">
+          <div className="hw-topbar-title">{titleField}</div>
           <LivePresence live={live} />
+          {saveStatus}
+          {saveButton}
+          <button
+            type="button"
+            className="compact"
+            onClick={leaveFullscreen}
+            title={words.fullscreenOff}
+          >
+            <Icon name="fullscreen_exit" size={18} />
+            {words.fullscreenOff}
+          </button>
         </div>
-        <input
-          id="title"
-          name="title"
-          type="text"
-          value={noteTitle}
-          onChange={(event) => setNoteTitle(event.target.value)}
-          maxLength={TITLE_LIMIT}
-          placeholder={words.untitled}
-        />
-      </div>
-      {!saved.noteId && newNoteFolder ? <NewNoteFolderField {...newNoteFolder} /> : null}
+      ) : (
+        <>
+          <div className="field">
+            <div className="field-head">
+              <label htmlFor="title">{words.noteTitle}</label>
+              <LivePresence live={live} />
+            </div>
+            {titleField}
+          </div>
+          {!saved.noteId && newNoteFolder ? <NewNoteFolderField {...newNoteFolder} /> : null}
+        </>
+      )}
 
-      {/* --- Pasek: co zrobić z mapą --- */}
-      <div className="editor-toolbar" role="toolbar" aria-label={words.mindMapToolbar}>
-        <button
-          type="button"
-          className="compact"
-          onClick={() => addNodeAt(viewX + worldView.width / 3, viewY + worldView.height / 3)}
-        >
-          <Icon name="add_box" size={18} />
-          {words.nodeWord}
-        </button>
-        <button type="button" className="compact" disabled={!selected} onClick={addChild}>
-          <Icon name="subdirectory_arrow_right" size={18} />
-          {words.childWord}
-        </button>
-        <button type="button" className="compact" disabled={!selected} onClick={addSibling}>
-          <Icon name="add" size={18} />
-          {words.besideWord}
-        </button>
-        <button
-          type="button"
-          className={`compact${mode === "connect" ? " on" : ""}`}
-          onClick={() => {
-            setMode((current) => (current === "connect" ? "move" : "connect"));
-            setConnectFrom(null);
-          }}
-        >
-          <Icon name="linear_scale" size={18} />
-          {mode === "connect"
-            ? connectFrom
-              ? words.pickTarget
-              : words.pickSource
-            : words.connectWord}
-        </button>
-        <button
-          type="button"
-          className="compact danger icon-only"
-          disabled={!selected}
-          onClick={deleteSelected}
-          title={words.deleteNode}
-          aria-label={words.deleteNode}
-        >
-          <Icon name="delete" />
-        </button>
+      {/*
+        Jeden pasek, jak w notatce tekstowej: dokładanie węzłów, łączenie,
+        podpis, cofanie i układ. Wygląd węzła jest w panelu na planszy (tak
+        jak na tablecie), a przybliżenie i pełny ekran w rogu planszy.
+      */}
+      <div className="editor-toolbar mm-toolbar" role="toolbar" aria-label={words.mindMapToolbar}>
+        <span className="toolbar-group">
+          <button
+            type="button"
+            className="compact"
+            onClick={() => addNodeAt(viewX + worldView.width / 3, viewY + worldView.height / 3)}
+            title={words.nodeWord}
+            aria-label={words.nodeWord}
+          >
+            <Icon name="add_box" size={18} />
+            <span className="text-bar-long">{words.nodeWord}</span>
+          </button>
+          <button
+            type="button"
+            className="compact"
+            disabled={!selected}
+            onClick={addChild}
+            title={`${words.childWord} (Tab)`}
+            aria-label={words.childWord}
+          >
+            <Icon name="subdirectory_arrow_right" size={18} />
+            <span className="text-bar-long">{words.childWord}</span>
+          </button>
+          <button
+            type="button"
+            className="compact"
+            disabled={!selected}
+            onClick={addSibling}
+            title={words.besideWord}
+            aria-label={words.besideWord}
+          >
+            <Icon name="add" size={18} />
+            <span className="text-bar-long">{words.besideWord}</span>
+          </button>
+        </span>
 
         <span className="toolbar-sep" />
 
-        <button
-          type="button"
-          className="compact icon-only"
-          onClick={undo}
-          disabled={past.length === 0}
-          title={words.undoWord}
-          aria-label={words.undoWord}
-        >
-          <Icon name="undo" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only"
-          onClick={redo}
-          disabled={future.length === 0}
-          title={words.redoWord}
-          aria-label={words.redoWord}
-        >
-          <Icon name="redo" />
-        </button>
-        <button type="button" className="compact" onClick={arrange}>
-          <Icon name="schema" size={18} />
-          {words.arrangeWord}
-        </button>
+        <span className="toolbar-group">
+          <button
+            type="button"
+            className={`compact${connecting ? " on" : ""}`}
+            disabled={!selected && !connecting}
+            aria-pressed={connecting}
+            onClick={toggleConnecting}
+            title={connecting ? words.connectFinish : words.connectWord}
+            aria-label={connecting ? words.connectFinish : words.connectWord}
+          >
+            <Icon name="linear_scale" size={18} />
+            <span className="text-bar-long">
+              {connecting ? words.connectFinish : words.connectWord}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="compact"
+            disabled={!selected}
+            onClick={() => selected && setInkFor(selected.id)}
+            title={words.inkLabelTitle}
+            aria-label={words.inkLabelTitle}
+          >
+            <Icon name="draw" size={18} />
+            <span className="text-bar-long">{words.inkLabelWord}</span>
+          </button>
+        </span>
 
         <span className="toolbar-sep" />
 
@@ -888,243 +1377,42 @@ export function MindMapEditor({
           <button
             type="button"
             className="compact icon-only"
-            onClick={() => zoomAt(0.9)}
-            title={words.zoomOutWord}
-            aria-label={words.zoomOutWord}
+            onClick={undo}
+            disabled={past.length === 0}
+            title={`${words.undoWord} (Ctrl Z)`}
+            aria-label={words.undoWord}
           >
-            <Icon name="zoom_out" />
-          </button>
-          <span className="small" style={{ minWidth: 44, textAlign: "center" }}>
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            className="compact icon-only"
-            onClick={() => zoomAt(1.1)}
-            title={words.zoomInWord}
-            aria-label={words.zoomInWord}
-          >
-            <Icon name="zoom_in" />
+            <Icon name="undo" />
           </button>
           <button
             type="button"
             className="compact icon-only"
-            onClick={fitToView}
-            title={words.fitAll}
-            aria-label={words.fitAll}
+            onClick={redo}
+            disabled={future.length === 0}
+            title={`${words.redoWord} (Ctrl Y)`}
+            aria-label={words.redoWord}
           >
-            <Icon name="fit_screen" />
+            <Icon name="redo" />
           </button>
         </span>
-      </div>
-
-      {/* --- Pasek: wygląd zaznaczonego węzła --- */}
-      <div
-        className="editor-toolbar"
-        role="toolbar"
-        aria-label={words.nodeLookToolbar}
-        inert={idle}
-        style={{
-          marginTop: 8,
-          opacity: idle ? 0.4 : 1,
-          transition: "opacity 160ms ease",
-        }}
-      >
-        <button
-          type="button"
-          className="compact icon-only"
-          title={
-            shown.shape === "oval" ? words.turnIntoRectangle : words.turnIntoOval
-          }
-          aria-label={words.nodeShape}
-          onClick={() =>
-            updateNode(shown.id, {
-              shape: shown.shape === "oval" ? "rectangle" : "oval",
-            })
-          }
-        >
-          <Icon name={shown.shape === "oval" ? "crop_square" : "circle"} />
-        </button>
-
-        <select
-          className="toolbar-select"
-          aria-label={words.fontLabel}
-          value={shown.font ?? "body"}
-          onChange={(event) => updateNode(shown.id, { font: event.target.value })}
-        >
-          {nodeFonts(words).map((font) => (
-            <option key={font.id} value={font.id}>
-              {font.label}
-            </option>
-          ))}
-        </select>
-
-        <button
-          type="button"
-          className="compact icon-only"
-          title={words.smallerTextWord}
-          aria-label={words.smallerTextWord}
-          onClick={() =>
-            updateNode(shown.id, {
-              fontSize: Math.max(9, Math.round((shown.fontSize ?? 15) - 1)),
-            })
-          }
-        >
-          <Icon name="text_decrease" />
-        </button>
-        <span className="small" style={{ minWidth: 30, textAlign: "center" }}>
-          {Math.round(shown.fontSize ?? 15)}
-        </span>
-        <button
-          type="button"
-          className="compact icon-only"
-          title={words.largerTextWord}
-          aria-label={words.largerTextWord}
-          onClick={() =>
-            updateNode(shown.id, {
-              fontSize: Math.min(48, Math.round((shown.fontSize ?? 15) + 1)),
-            })
-          }
-        >
-          <Icon name="text_increase" />
-        </button>
-
-        <button
-          type="button"
-          className={`compact icon-only${shown.bold ? " on" : ""}`}
-          title={words.bold}
-          aria-label={words.bold}
-          onClick={() => updateNode(shown.id, { bold: !shown.bold })}
-        >
-          <Icon name="format_bold" />
-        </button>
-        <button
-          type="button"
-          className={`compact icon-only${shown.italic ? " on" : ""}`}
-          title={words.italic}
-          aria-label={words.italic}
-          onClick={() => updateNode(shown.id, { italic: !shown.italic })}
-        >
-          <Icon name="format_italic" />
-        </button>
-
-        {(
-          [
-            ["left", "format_align_left", words.alignLeft],
-            ["center", "format_align_center", words.alignCentre],
-            ["right", "format_align_right", words.alignRight],
-          ] as const
-        ).map(([value, icon, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={`compact icon-only${(shown.align ?? "center") === value ? " on" : ""}`}
-            title={label}
-            aria-label={label}
-            onClick={() => updateNode(shown.id, { align: value })}
-          >
-            <Icon name={icon} />
-          </button>
-        ))}
 
         <span className="toolbar-sep" />
 
-        {nodeColours(words).map((colour) => (
-          <button
-            key={colour.id}
-            type="button"
-            className="ink-swatch"
-            title={colour.label}
-            aria-label={`${words.colourWord}: ${colour.label}`}
-            onClick={() =>
-              updateNode(shown.id, {
-                colorId: colour.id,
-                customColor: argbFromHex(colour.hex),
-              })
-            }
-            style={{
-              background: colour.hex,
-              borderColor:
-                hexFromArgb(shown.customColor, "") === colour.hex
-                  ? "var(--accent)"
-                  : "var(--rule)",
-            }}
-          />
-        ))}
-
-        {/* Własne barwy ramki i pisma - rzadziej niż gotowe kółka, więc w menu. */}
-        <ToolbarMenu label={words.nodeColourMenu} icon="palette" panelClassName="node-colour-panel">
-          <label className="small toolbar-menu-row">
-            <input
-              type="color"
-              aria-label={words.ownFrameColour}
-              value={hexFromArgb(shown.customColor, "#0f6b5c")}
-              onChange={(event) =>
-                updateNode(shown.id, {
-                  colorId: "wlasny",
-                  customColor: argbFromHex(event.target.value),
-                })
-              }
-              className="hw-color-input"
-            />
-            {words.ownFrameColour}
-          </label>
-          <label className="small toolbar-menu-row">
-            <input
-              type="color"
-              aria-label={words.ownNodeTextColour}
-              value={hexFromArgb(shown.textColor, "#23211d")}
-              onChange={(event) =>
-                updateNode(shown.id, { textColor: argbFromHex(event.target.value) })
-              }
-              className="hw-color-input"
-            />
-            {words.ownNodeTextColour}
-          </label>
-        </ToolbarMenu>
-
         <button
           type="button"
-          className={`compact icon-only${shown.collapsed ? " on" : ""}`}
-          title={shown.collapsed ? words.expandBranch : words.collapseBranch}
-          aria-label={shown.collapsed ? words.expandBranch : words.collapseBranch}
-          disabled={(childrenOf.get(shown.id)?.length ?? 0) === 0}
-          onClick={() => updateNode(shown.id, { collapsed: !shown.collapsed })}
+          className="compact"
+          onClick={arrange}
+          title={words.arrangeWord}
+          aria-label={words.arrangeWord}
         >
-          <Icon name={shown.collapsed ? "unfold_more" : "unfold_less"} />
+          <Icon name="schema" size={18} />
+          <span className="text-bar-long">{words.arrangeWord}</span>
         </button>
-      </div>
-
-      <div
-        className="field"
-        style={{ marginTop: 12, opacity: idle ? 0.55 : 1, transition: "opacity 160ms ease" }}
-      >
-        <label htmlFor="node-text">
-          {idle ? words.nodeTextIdle : words.nodeTextLabel}
-        </label>
-        <textarea
-          id="node-text"
-          rows={2}
-          value={idle ? "" : shown.text ?? ""}
-          disabled={idle}
-          onChange={(event) => updateNode(shown.id, { text: event.target.value }, true)}
-          maxLength={500}
-        />
       </div>
 
       <div
         ref={boxRef}
-        className="sheet"
-        style={{
-          marginTop: 12,
-          marginBottom: 16,
-          overflow: "hidden",
-          background: "var(--desk)",
-          touchAction: "none",
-          width: "100%",
-          height: `clamp(${MIN_BOARD_H}px, 72dvh, 900px)`,
-          minHeight: MIN_BOARD_H,
-        }}
+        className={`mm-board${panning ? " mm-panning" : ""}${connecting ? " mm-connecting" : ""}`}
       >
         <svg
           ref={svgRef}
@@ -1140,29 +1428,28 @@ export function MindMapEditor({
           aria-label={words.mindMapCanvas}
           tabIndex={0}
           onKeyDown={onCanvasKeyDown}
-          style={{
-            width: "100%",
-            height: "100%",
-            display: "block",
-            cursor: canvasCursor,
-            outline: "none",
-          }}
+          className="mm-canvas"
           onPointerDown={onBackgroundPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerLeave={onPointerUp}
+          onPointerUp={(event) => endGestures(event, true)}
+          onPointerCancel={(event) => endGestures(event, false)}
           onDoubleClick={(event) => {
             if (event.ctrlKey || event.metaKey) return;
             const point = clientToSvg(event.clientX, event.clientY);
             addNodeAt(point.x - 80, point.y - 32);
           }}
         >
+          <defs>
+            <pattern id={gridId} patternUnits="userSpaceOnUse" width={gridStep} height={gridStep}>
+              <circle cx={gridStep / 2} cy={gridStep / 2} r={1.1 * px} className="mm-grid-dot" />
+            </pattern>
+          </defs>
           <rect
             x={worldView.left}
             y={worldView.top}
             width={worldView.width}
             height={worldView.height}
-            fill="transparent"
+            fill={`url(#${gridId})`}
           />
 
           {visibleEdges.map((edge) => {
@@ -1175,28 +1462,36 @@ export function MindMapEditor({
             const toY = to.y + (to.height ?? 64) / 2;
             // Łagodny łuk czyta się lepiej niż prosta, gdy linii jest dużo.
             const midX = (fromX + toX) / 2;
+            const d = `M ${fromX} ${fromY} C ${midX} ${fromY}, ${midX} ${toY}, ${toX} ${toY}`;
+            const picked = edge.id === selectedEdge;
             return (
-              <g key={edge.id}>
+              // Linia w barwie gałęzi, do której prowadzi - jak w aplikacji.
+              <g key={edge.id} className="mm-tinted" style={mindNodeTint(to)}>
                 <path
-                  d={`M ${fromX} ${fromY} C ${midX} ${fromY}, ${midX} ${toY}, ${toX} ${toY}`}
+                  d={d}
                   fill="none"
-                  stroke={nodeColour(to)}
-                  strokeWidth="2"
-                  strokeOpacity="0.55"
+                  stroke={picked ? "var(--accent)" : "var(--node)"}
+                  strokeWidth={picked ? 4 : 2}
+                  strokeOpacity={picked ? 1 : 0.55}
+                  strokeLinecap="round"
                 />
                 <path
-                  d={`M ${fromX} ${fromY} C ${midX} ${fromY}, ${midX} ${toY}, ${toX} ${toY}`}
+                  d={d}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth="14"
-                  style={{ cursor: "pointer" }}
-                  onClick={(event) => {
+                  strokeWidth={14 * px}
+                  className="mm-edge-hit"
+                  data-edge={edge.id}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0 || connecting) return;
                     event.stopPropagation();
-                    remember();
-                    setEdges((list) => list.filter((entry) => entry.id !== edge.id));
+                    setSelectedEdge(edge.id);
+                    setSelectedId(null);
+                    setEditingId(null);
                   }}
                 >
-                  <title>{words.clickToRemoveEdge}</title>
+                  <title>{`${nodeName(from)} – ${nodeName(to)}`}</title>
                 </path>
               </g>
             );
@@ -1205,20 +1500,29 @@ export function MindMapEditor({
           {visibleNodes.map((node) => {
             const width = node.width ?? 160;
             const height = node.height ?? 64;
-            const colour = nodeColour(node);
             const align = cssAlign(node.align);
             const active = node.id === selectedId || node.id === connectFrom;
+            const target = node.id === dragLine?.targetId;
             const editing = node.id === editingId;
-            const kids = childrenOf.get(node.id)?.length ?? 0;
+            const kids = childCount.get(node.id) ?? 0;
+            const hasInk = (node.ink?.length ?? 0) > 0;
+            // Temat główny (bez linii prowadzącej do niego) ma mocniejszą
+            // ramkę i wyraźniejsze tło - mapa ma od razu widoczny środek.
+            const frame = {
+              className: `mm-frame${hasParent.has(node.id) ? "" : " mm-root"}${target ? " mm-target" : ""}`,
+              vectorEffect: "non-scaling-stroke" as const,
+            };
 
             return (
               <g
                 key={node.id}
-                style={{ cursor: mode === "move" ? "grab" : "crosshair" }}
+                className={`mm-node mm-tinted${active ? " mm-selected" : ""}`}
+                data-node={node.id}
+                style={mindNodeTint(node)}
                 onPointerDown={(event) => onNodePointerDown(event, node.id)}
                 onDoubleClick={(event) => {
                   event.stopPropagation();
-                  setSelectedId(node.id);
+                  select(node.id);
                   setEditingId(node.id);
                 }}
               >
@@ -1228,21 +1532,10 @@ export function MindMapEditor({
                     cy={node.y + height / 2}
                     rx={width / 2}
                     ry={height / 2}
-                    fill="var(--sheet)"
-                    stroke={colour}
-                    strokeWidth={active ? 3.5 : 2}
+                    {...frame}
                   />
                 ) : (
-                  <rect
-                    x={node.x}
-                    y={node.y}
-                    width={width}
-                    height={height}
-                    rx="4"
-                    fill="var(--sheet)"
-                    stroke={colour}
-                    strokeWidth={active ? 3.5 : 2}
-                  />
+                  <rect x={node.x} y={node.y} width={width} height={height} rx="4" {...frame} />
                 )}
 
                 <foreignObject
@@ -1291,15 +1584,18 @@ export function MindMapEditor({
                         ref={editingRef}
                         value={node.text ?? ""}
                         maxLength={500}
-                        onChange={(event) =>
-                          updateNode(node.id, { text: event.target.value }, true)
-                        }
+                        aria-label={words.nodeTextLabel}
+                        onChange={(event) => continueEdit(node.id, { text: event.target.value })}
                         onPointerDown={(event) => event.stopPropagation()}
-                        onBlur={() => setEditingId(null)}
+                        onBlur={() => {
+                          endContinuing();
+                          setEditingId(null);
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
                             event.preventDefault();
                             setEditingId(null);
+                            svgRef.current?.focus({ preventScroll: true });
                           }
                         }}
                         style={{
@@ -1318,84 +1614,669 @@ export function MindMapEditor({
                           overflow: "hidden",
                         }}
                       />
-                    ) : (
-                      node.text || "…"
+                    ) : node.text ? (
+                      node.text
+                    ) : hasInk ? null : (
+                      <span className="mm-placeholder">{words.nodePlaceholder}</span>
                     )}
                   </div>
                 </foreignObject>
 
-                {/* Znacznik zwiniętej gałęzi: ile węzłów siedzi pod spodem. */}
-                {node.collapsed && kids > 0 ? (
-                  <g style={{ pointerEvents: "none" }}>
-                    <circle
-                      cx={node.x + width + 10}
-                      cy={node.y + height / 2}
-                      r="10"
-                      fill="var(--sheet)"
-                      stroke={colour}
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={node.x + width + 10}
-                      y={node.y + height / 2 + 4}
-                      textAnchor="middle"
-                      fontSize="11"
-                      fill="var(--text-muted)"
-                    >
-                      {kids}
-                    </text>
+                {/* Podpis rysikiem - w układzie węzła, barwą węzła, jak na tablecie. */}
+                {hasInk ? (
+                  <g transform={`translate(${node.x} ${node.y})`} className="mm-ink">
+                    {node.ink!.map((stroke) => (
+                      <path key={stroke.id} d={inkLabelPath(stroke)} />
+                    ))}
                   </g>
                 ) : null}
 
-                {/* Uchwyt do zmiany rozmiaru - tylko przy zaznaczonym węźle. */}
-                {active ? (
-                  <rect
-                    x={node.x + width - 6}
-                    y={node.y + height - 6}
-                    width="12"
-                    height="12"
-                    rx="2"
-                    fill="var(--sheet)"
-                    stroke={colour}
-                    strokeWidth="1.5"
-                    style={{ cursor: "nwse-resize" }}
-                    onPointerDown={(event) => onResizePointerDown(event, node.id)}
+                {/* Przełącznik gałęzi pod węzłem, z liczbą schowanych węzłów. */}
+                {kids > 0 ? (
+                  <BranchToggle
+                    node={node}
+                    px={px}
+                    zoom={zoom}
+                    hidden={node.collapsed ? hiddenDescendants(edges, node.id) : 0}
+                    label={node.collapsed ? words.expandBranch : words.collapseBranch}
+                    onToggle={() => updateNode(node.id, { collapsed: !node.collapsed })}
                   />
                 ) : null}
               </g>
             );
           })}
-        </svg>
-      </div>
 
-      <p className="small" style={{ marginTop: -8, marginBottom: 14 }}>
-        {mapTally(words, nodes.length, edges.length)} · {words.mindMapHints}
-      </p>
+          {/* Węzeł, od którego się łączy: przerywana ramka. */}
+          {connecting && connectFrom && visible.has(connectFrom) && byId.get(connectFrom) ? (
+            <SelectionFrame node={byId.get(connectFrom)!} px={px} dashed />
+          ) : null}
+
+          {/* Ramka i uchwyty zaznaczonego węzła leżą nad wszystkimi węzłami. */}
+          {selected && visible.has(selected.id) && !dragLine && !connecting ? (
+            <NodeHandles
+              node={selected}
+              px={px}
+              zoom={zoom}
+              connectLabel={words.dragToConnect}
+              resizeLabel={words.dragToResize}
+              onConnect={(event) => onConnectPointerDown(event, selected.id)}
+              onResize={(event) => onResizePointerDown(event, selected.id)}
+            />
+          ) : null}
+
+          {/* Linia ciągnięta od węzła. Przerywana, bo jeszcze jej nie ma w mapie. */}
+          {dragLine
+            ? (() => {
+                const from = byId.get(dragLine.fromId);
+                if (!from) return null;
+                return (
+                  <line
+                    x1={from.x + (from.width ?? 160)}
+                    y1={from.y + (from.height ?? 64) / 2}
+                    x2={dragLine.x}
+                    y2={dragLine.y}
+                    className="mm-drag-line"
+                    strokeWidth={2.5}
+                    strokeDasharray="12 9"
+                  />
+                );
+              })()
+            : null}
+        </svg>
+
+        {/* --- Nakładki na planszy, jak na tablecie --- */}
+
+        {nodes.length === 0 ? (
+          <div className="mm-empty">
+            <p className="mm-empty-title">{words.emptyMap}</p>
+            <p className="small">{words.emptyMapAbout}</p>
+          </div>
+        ) : null}
+
+        <span className="mm-tally small" aria-live="polite">
+          {mapTally(words, nodes.length, edges.length)}
+        </span>
+
+        {banner ? (
+          <p className="mm-banner" role="status">
+            {banner}
+          </p>
+        ) : null}
+
+        {pickedEdge ? (
+          <div className="mm-edge-bar" data-mm-overlay="" role="group" aria-label={words.connectionsLabel}>
+            <span className="mm-edge-names">
+              {nodeName(byId.get(pickedEdge.fromId))} – {nodeName(byId.get(pickedEdge.toId))}
+            </span>
+            <button type="button" className="compact" onClick={() => disconnect(pickedEdge.id)}>
+              {words.disconnectWord}
+            </button>
+            <button
+              type="button"
+              className="compact icon-only"
+              onClick={() => setSelectedEdge(null)}
+              title={words.keepConnection}
+              aria-label={words.keepConnection}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        ) : null}
+
+        {/*
+          Pasek wybranego węzła - mały, tuż nad węzłem, jak w Whiteboardzie
+          i Canvie. Na wierzchu to, po co sięga się co chwilę (barwa, pismo,
+          pogrubienie, kształt, podpis), a rzadsze rzeczy w menu. Na
+          telefonie leży na dole planszy, całą szerokością.
+        */}
+        {selected && visible.has(selected.id) && !connecting && !moving && !dragLine ? (
+          <div
+            ref={barRef}
+            className={`mm-nodebar mm-tinted${barLow ? " mm-nodebar-low" : ""}`}
+            data-mm-overlay=""
+            role="toolbar"
+            aria-label={words.selectedNode}
+            style={{ ...mindNodeTint(selected), ...barPlace }}
+            onMouseDown={(event) => {
+              // Kursor zostaje w haśle, które się właśnie pisze - pogrubienie
+              // czy barwa nie kończą pisania.
+              const target = event.target as HTMLElement;
+              if (!target.closest("input, select, textarea, label")) event.preventDefault();
+            }}
+          >
+            <button
+              type="button"
+              className={`compact icon-only${editingId === selected.id ? " on" : ""}`}
+              onClick={() => setEditingId(selected.id)}
+              title={`${words.editNodeText} (Enter)`}
+              aria-label={words.editNodeText}
+            >
+              <Icon name="edit" />
+            </button>
+            <ToolbarMenu
+              label={words.nodeColourLabel}
+              swatch="var(--node)"
+              keepCaret
+              panelClassName="mm-colour-panel"
+            >
+              <MenuHeading>{words.nodeColourLabel}</MenuHeading>
+              {/* Ta sama dwunastka co foldery i paleta węzła w aplikacji. */}
+              <div className="mm-swatches" role="group" aria-label={words.nodeColourLabel}>
+                {FOLDER_COLOURS.map((entry) => {
+                  const on = usesPaletteColour(selected, entry.id);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`ink-swatch mm-tinted${on ? " active" : ""}`}
+                      title={lookLabel(entry, english)}
+                      aria-label={`${words.colourWord}: ${lookLabel(entry, english)}`}
+                      aria-pressed={on}
+                      onClick={() => updateNode(selected.id, { colorId: entry.id, customColor: 0 })}
+                      style={{ ...folderTint(entry.id), background: "var(--node)" }}
+                    />
+                  );
+                })}
+                <input
+                  type="color"
+                  className={`mm-own-colour${selected.customColor ? " active" : ""}`}
+                  aria-label={words.ownFrameColour}
+                  title={words.ownFrameColour}
+                  value={hexFromArgb(selected.customColor, folderColour(selected.colorId).light)}
+                  onChange={(event) =>
+                    continueEdit(selected.id, { customColor: argbFromHex(event.target.value) })
+                  }
+                  onBlur={endContinuing}
+                />
+              </div>
+              <div className="toolbar-menu-sep" />
+              <MenuHeading>{words.nodeTextColourLabel}</MenuHeading>
+              <div className="toolbar-menu-row">
+                <input
+                  type="color"
+                  className={`mm-own-colour${selected.textColor ? " active" : ""}`}
+                  aria-label={words.ownNodeTextColour}
+                  title={words.ownNodeTextColour}
+                  value={hexFromArgb(selected.textColor, "#23211d")}
+                  onChange={(event) =>
+                    continueEdit(selected.id, { textColor: argbFromHex(event.target.value) })
+                  }
+                  onBlur={endContinuing}
+                />
+                <span className="small mm-colour-state">
+                  {selected.textColor ? words.colourOwnWord : words.colourFromTheme}
+                </span>
+                <button
+                  type="button"
+                  className="compact"
+                  disabled={!selected.textColor}
+                  onClick={() => updateNode(selected.id, { textColor: 0 })}
+                >
+                  <Icon name="format_color_reset" size={18} />
+                  {words.themeColourButton}
+                </button>
+              </div>
+            </ToolbarMenu>
+
+            <span className="toolbar-sep" />
+
+            <ToolbarMenu
+              label={words.nodeFontLabel}
+              keepCaret
+              face={
+                <span className="mm-font-face" style={{ fontFamily: cssFont(selected.font) }}>
+                  Aa
+                </span>
+              }
+            >
+              {(close) => (
+                <div className="toolbar-menu-choices">
+                  {fonts.map((font) => {
+                    const on = (selected.font ?? "body") === font.id;
+                    return (
+                      <button
+                        key={font.id}
+                        type="button"
+                        className={`compact menu-item${on ? " on" : ""}`}
+                        aria-pressed={on}
+                        style={{ fontFamily: cssFont(font.id) }}
+                        onClick={() => {
+                          updateNode(selected.id, { font: font.id });
+                          close();
+                        }}
+                      >
+                        {font.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </ToolbarMenu>
+            <span className="mm-size-group">
+              <button
+                type="button"
+                className="compact icon-only"
+                title={words.smallerTextWord}
+                aria-label={words.smallerTextWord}
+                disabled={(selected.fontSize ?? 15) <= MIN_FONT}
+                onClick={() =>
+                  updateNode(selected.id, {
+                    fontSize: clamp(Math.round((selected.fontSize ?? 15) - 1), MIN_FONT, MAX_FONT),
+                  })
+                }
+              >
+                <Icon name="text_decrease" size={18} />
+              </button>
+              <span className="mm-size">{Math.round(selected.fontSize ?? 15)}</span>
+              <button
+                type="button"
+                className="compact icon-only"
+                title={words.largerTextWord}
+                aria-label={words.largerTextWord}
+                disabled={(selected.fontSize ?? 15) >= MAX_FONT}
+                onClick={() =>
+                  updateNode(selected.id, {
+                    fontSize: clamp(Math.round((selected.fontSize ?? 15) + 1), MIN_FONT, MAX_FONT),
+                  })
+                }
+              >
+                <Icon name="text_increase" size={18} />
+              </button>
+            </span>
+            <button
+              type="button"
+              className={`compact icon-only${selected.bold ? " on" : ""}`}
+              title={words.bold}
+              aria-label={words.bold}
+              aria-pressed={Boolean(selected.bold)}
+              onClick={() => updateNode(selected.id, { bold: !selected.bold })}
+            >
+              <Icon name="format_bold" />
+            </button>
+            <button
+              type="button"
+              className={`compact icon-only${selected.italic ? " on" : ""}`}
+              title={words.italic}
+              aria-label={words.italic}
+              aria-pressed={Boolean(selected.italic)}
+              onClick={() => updateNode(selected.id, { italic: !selected.italic })}
+            >
+              <Icon name="format_italic" />
+            </button>
+            <ToolbarMenu label={words.alignMenu} icon={alignIcon} keepCaret>
+              {(close) => (
+                <div className="toolbar-menu-choices">
+                  {aligns.map(([value, icon, label]) => {
+                    const on = (selected.align ?? "center") === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`compact menu-item${on ? " on" : ""}`}
+                        aria-pressed={on}
+                        onClick={() => {
+                          updateNode(selected.id, { align: value });
+                          close();
+                        }}
+                      >
+                        <Icon name={icon} size={18} />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </ToolbarMenu>
+            <button
+              type="button"
+              className="compact icon-only"
+              title={selected.shape === "oval" ? words.shapeRectangle : words.shapeOval}
+              aria-label={selected.shape === "oval" ? words.shapeRectangle : words.shapeOval}
+              onClick={() =>
+                updateNode(selected.id, { shape: selected.shape === "oval" ? "rectangle" : "oval" })
+              }
+            >
+              <Icon name={selected.shape === "oval" ? "crop_square" : "circle"} />
+            </button>
+
+            <span className="toolbar-sep" />
+
+            <button
+              type="button"
+              className="compact icon-only"
+              onClick={() => setInkFor(selected.id)}
+              title={words.inkLabelTitle}
+              aria-label={words.inkLabelTitle}
+            >
+              <Icon name="draw" />
+            </button>
+            <ToolbarMenu label={words.moreMenu} icon="more_vert" keepCaret panelClassName="mm-more-panel">
+              {(close) => (
+                <>
+                  {connections.length > 0 ? (
+                    <>
+                      <MenuHeading>{words.connectionsLabel}</MenuHeading>
+                      <ul className="mm-connections">
+                        {connections.map(({ edge, other }) => (
+                          <li key={edge.id}>
+                            <span className="mm-connection-name">{nodeName(other)}</span>
+                            <button
+                              type="button"
+                              className="compact icon-only"
+                              onClick={() => disconnect(edge.id)}
+                              title={`${words.disconnectWord}: ${nodeName(other)}`}
+                              aria-label={`${words.disconnectWord}: ${nodeName(other)}`}
+                            >
+                              <Icon name="close" size={16} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="small toolbar-menu-note">{words.connectionsAbout}</p>
+                      <div className="toolbar-menu-sep" />
+                    </>
+                  ) : null}
+                  {(childCount.get(selected.id) ?? 0) > 0 ? (
+                    <button
+                      type="button"
+                      className="compact menu-item"
+                      onClick={() => {
+                        updateNode(selected.id, { collapsed: !selected.collapsed });
+                        close();
+                      }}
+                    >
+                      <Icon name={selected.collapsed ? "unfold_more" : "unfold_less"} size={18} />
+                      {selected.collapsed ? words.expandBranch : words.collapseBranch}
+                    </button>
+                  ) : null}
+                  {(selected.ink?.length ?? 0) > 0 ? (
+                    <button
+                      type="button"
+                      className="compact menu-item"
+                      onClick={() => {
+                        updateNode(selected.id, { ink: [] });
+                        close();
+                      }}
+                    >
+                      <Icon name="ink_eraser" size={18} />
+                      {words.inkLabelRemove}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="compact menu-item mm-danger-item"
+                    onClick={() => {
+                      close();
+                      deleteSelected();
+                    }}
+                  >
+                    <Icon name="delete" size={18} />
+                    {words.deleteNode}
+                  </button>
+                </>
+              )}
+            </ToolbarMenu>
+          </div>
+        ) : null}
+
+        {showHelp ? (
+          <div className="hw-help mm-help" role="dialog" aria-label={words.shortcutsWord} data-mm-overlay="">
+            <div className="row-spread">
+              <p className="eyebrow" style={{ margin: 0 }}>
+                {words.shortcutsWord}
+              </p>
+              <button
+                type="button"
+                className="compact icon-only"
+                onClick={() => setShowHelp(false)}
+                aria-label={words.closeWord}
+                title={words.closeWord}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <dl className="hw-help-list">
+              {mapShortcuts(words).map(([keys, what]) => (
+                <div key={what}>
+                  <dt>
+                    {keys.map((combo, at) => (
+                      <span key={at}>
+                        {at > 0 ? <span className="hw-help-or"> / </span> : null}
+                        <span className="hw-combo">
+                          {combo.map((part, index) =>
+                            part === "+" ? <span key={index}> + </span> : <kbd key={index}>{part}</kbd>,
+                          )}
+                        </span>
+                      </span>
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+
+        {/* Przybliżenie i pełny ekran: w rogu planszy, jak na tablecie. */}
+        <div className="mm-dock" data-mm-overlay="" role="group" aria-label={words.mapViewControls}>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={() => zoomAt(1 / 1.1)}
+            title={`${words.zoomOutWord} (Ctrl −)`}
+            aria-label={words.zoomOutWord}
+          >
+            <Icon name="zoom_out" />
+          </button>
+          <button
+            type="button"
+            className="compact mm-zoom-label"
+            onClick={() => zoomAt(1, 0.5, 0.5, 1)}
+            title={words.zoomActualSize}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={() => zoomAt(1.1)}
+            title={`${words.zoomInWord} (Ctrl +)`}
+            aria-label={words.zoomInWord}
+          >
+            <Icon name="zoom_in" />
+          </button>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={fitToView}
+            title={words.fitAll}
+            aria-label={words.fitAll}
+          >
+            <Icon name="fit_screen" />
+          </button>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={fullscreen ? leaveFullscreen : enterFullscreen}
+            title={fullscreen ? words.fullscreenOff : words.fullscreenOn}
+            aria-label={fullscreen ? words.fullscreenOff : words.fullscreenOn}
+          >
+            <Icon name={fullscreen ? "fullscreen_exit" : "fullscreen"} />
+          </button>
+          <button
+            type="button"
+            className={`compact icon-only mm-help-button${showHelp ? " on" : ""}`}
+            onClick={() => setShowHelp((open) => !open)}
+            title={words.shortcutsWord}
+            aria-label={words.shortcutsWord}
+            aria-expanded={showHelp}
+          >
+            <Icon name="keyboard" />
+          </button>
+        </div>
+      </div>
 
       {/* Powodzenie zapisu pokazuje napis przy przycisku - zielona ramka nad
           mapą przeskakiwałaby przy każdym autozapisie. Pełny błąd też stoi
           tutaj, przy przycisku: na górze spychał całą mapę w dół. */}
-      {shownError ? (
+      {shownError && !fullscreen ? (
         <p className="error" style={{ margin: "0 0 10px 0" }}>
           {shownError}
         </p>
       ) : null}
 
+      {fullscreen ? null : (
+        <div className="save-row">
+          {saveButton}
+          {saveStatus}
+        </div>
+      )}
 
-      <div className="save-row">
-        <button type="submit" className="primary" disabled={busy}>
-          <Icon name="save" size={18} />
-          {busy ? words.savingWord : saved.noteId ? words.save : submitLabel}
-        </button>
-        <SaveStatus
-          busy={busy}
-          dirty={dirty}
-          saved={saved.saved}
-          autosaves={autosaves}
-          autoSaveOff={!autoSave}
-          error={shownError}
+      {inkNode ? (
+        <MindInkDialog
+          onClose={() => setInkFor(null)}
+          onDone={(strokes: Stroke[]) => {
+            remember();
+            setNodes((list) =>
+              list.map((node) => (node.id === inkNode.id ? fitInkLabel(node, strokes) : node)),
+            );
+            setInkFor(null);
+          }}
         />
-      </div>
+      ) : null}
     </form>
+  );
+}
+
+/*
+  Kółko pod węzłem, które zwija i rozwija jego gałąź (chevron w aplikacji).
+  Zwinięta gałąź pokazuje w kółku, ile węzłów schowała. Rozwiniętą widać
+  dopiero przy wskazaniu albo zaznaczeniu węzła - plansza nie jest usiana
+  kółkami. Rozmiar w pikselach ekranu: przy oddaleniu nie znika, przy
+  przybliżeniu nie rośnie do talerza.
+*/
+function BranchToggle({
+  node,
+  px,
+  zoom,
+  hidden,
+  label,
+  onToggle,
+}: {
+  node: MindNode;
+  px: number;
+  zoom: number;
+  hidden: number;
+  label: string;
+  onToggle: () => void;
+}) {
+  const width = node.width ?? 160;
+  const height = node.height ?? 64;
+  const collapsed = Boolean(node.collapsed);
+  const r = (collapsed ? clamp(10 * zoom, 9, 13) : clamp(8 * zoom, 7, 11)) * px;
+  const cx = node.x + width / 2;
+  const cy = node.y + height + r + 4 * px;
+  const toggle = (event: React.SyntheticEvent) => {
+    event.stopPropagation();
+    onToggle();
+  };
+  return (
+    <g
+      className={`mm-toggle${collapsed ? " mm-toggle-closed" : ""}`}
+      role="button"
+      tabIndex={-1}
+      aria-label={label}
+      aria-expanded={!collapsed}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onClick={toggle}
+    >
+      <title>{label}</title>
+      <circle cx={cx} cy={cy} r={r} />
+      {collapsed ? (
+        <text x={cx} y={cy} fontSize={(hidden > 99 ? 8 : 10) * px} textAnchor="middle" dominantBaseline="central">
+          {hidden > 0 ? hidden : "+"}
+        </text>
+      ) : (
+        <path d={`M ${cx - r * 0.45} ${cy} L ${cx + r * 0.45} ${cy}`} />
+      )}
+    </g>
+  );
+}
+
+/** Ramka zaznaczenia - kilka pikseli od węzła, jak wokół obiektu na tablicy. */
+function SelectionFrame({ node, px, dashed = false }: { node: MindNode; px: number; dashed?: boolean }) {
+  const pad = 5 * px;
+  return (
+    <rect
+      className={`mm-selection${dashed ? " mm-selection-dashed" : ""}`}
+      x={node.x - pad}
+      y={node.y - pad}
+      width={(node.width ?? 160) + 2 * pad}
+      height={(node.height ?? 64) + 2 * pad}
+      rx={8 * px}
+    />
+  );
+}
+
+/*
+  Ramka i uchwyty zaznaczonego węzła: kółko na prawym boku ciągnie nowe
+  połączenie (albo nowy węzeł, gdy puścić je na pustym miejscu), kwadrat
+  w rogu zmienia rozmiar. Też w pikselach ekranu.
+*/
+function NodeHandles({
+  node,
+  px,
+  zoom,
+  connectLabel,
+  resizeLabel,
+  onConnect,
+  onResize,
+}: {
+  node: MindNode;
+  px: number;
+  zoom: number;
+  connectLabel: string;
+  resizeLabel: string;
+  onConnect: (event: React.PointerEvent) => void;
+  onResize: (event: React.PointerEvent) => void;
+}) {
+  const width = node.width ?? 160;
+  const height = node.height ?? 64;
+  const pad = 5 * px;
+  const r = clamp(10 * zoom, 9, 13) * px;
+  const cx = node.x + width + pad;
+  const cy = node.y + height / 2;
+  const a = r * 0.45;
+  const grip = clamp(9 * zoom, 8, 11) * px;
+  return (
+    <g className="mm-handles">
+      <SelectionFrame node={node} px={px} />
+      <g
+        className="mm-connect-handle"
+        role="button"
+        aria-label={connectLabel}
+        onPointerDown={onConnect}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <title>{connectLabel}</title>
+        <circle cx={cx} cy={cy} r={r} />
+        <path d={`M ${cx - a} ${cy} L ${cx + a} ${cy} M ${cx} ${cy - a} L ${cx} ${cy + a}`} />
+      </g>
+      <rect
+        className="mm-resize-handle"
+        role="button"
+        aria-label={resizeLabel}
+        x={node.x + width + pad - grip / 2}
+        y={node.y + height + pad - grip / 2}
+        width={grip}
+        height={grip}
+        rx={2 * px}
+        onPointerDown={onResize}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <title>{resizeLabel}</title>
+      </rect>
+    </g>
   );
 }

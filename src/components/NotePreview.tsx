@@ -20,6 +20,7 @@ import {
 } from "@/lib/shapes";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { pressureOutlinePath, strokeLook } from "@/lib/handwriting/ink";
+import { inkLabelPath, mindNodeTint } from "@/lib/mindmap-look";
 import { currentWords } from "@/lib/language";
 import type { Words } from "@/lib/i18n";
 
@@ -381,15 +382,19 @@ function MindMap({
         const toX = to.x + (to.width ?? 160) / 2;
         const toY = to.y + (to.height ?? 64) / 2;
 
+        // Łuk w barwie gałęzi, do której prowadzi - jak w edytorze i w aplikacji.
+        const midX = (fromX + toX) / 2;
         return (
-          <line
+          <path
             key={edge.id}
-            x1={fromX}
-            y1={fromY}
-            x2={toX}
-            y2={toY}
-            stroke="var(--rule)"
+            className="mm-tinted"
+            style={mindNodeTint(to)}
+            d={`M ${fromX} ${fromY} C ${midX} ${fromY}, ${midX} ${toY}, ${toX} ${toY}`}
+            fill="none"
+            stroke="var(--node)"
+            strokeOpacity="0.55"
             strokeWidth="2"
+            strokeLinecap="round"
           />
         );
       })}
@@ -397,11 +402,12 @@ function MindMap({
       {nodes.map((node) => {
         const width = node.width ?? 160;
         const height = node.height ?? 64;
-        const colour = node.customColor ? displayInkColor(node.customColor) : "var(--accent)";
         const align = cssAlign(node.align);
 
+        // Barwa węzła jak w edytorze i w aplikacji: z palety (zależna od
+        // motywu) albo własna - zmienna --node na grupie węzła.
         return (
-          <g key={node.id}>
+          <g key={node.id} className="mm-tinted" style={mindNodeTint(node)}>
             {node.shape === "oval" ? (
               <ellipse
                 cx={node.x + width / 2}
@@ -409,7 +415,7 @@ function MindMap({
                 rx={width / 2}
                 ry={height / 2}
                 fill="var(--sheet)"
-                stroke={colour}
+                stroke="var(--node)"
                 strokeWidth="2"
               />
             ) : (
@@ -420,7 +426,7 @@ function MindMap({
                 height={height}
                 rx="3"
                 fill="var(--sheet)"
-                stroke={colour}
+                stroke="var(--node)"
                 strokeWidth="2"
               />
             )}
@@ -456,11 +462,12 @@ function MindMap({
               </div>
             </foreignObject>
 
-            {/* A caption written with the stylus lies in the node's coordinates. */}
+            {/* A caption written with the stylus lies in the node's coordinates
+                and takes the node colour, as on the tablet. */}
             {node.ink?.length ? (
-              <g transform={`translate(${node.x} ${node.y})`}>
+              <g transform={`translate(${node.x} ${node.y})`} className="mm-ink">
                 {node.ink.map((stroke) => (
-                  <StrokeSvg key={stroke.id} stroke={stroke} />
+                  <path key={stroke.id} d={inkLabelPath(stroke)} />
                 ))}
               </g>
             ) : null}

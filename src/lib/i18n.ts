@@ -453,7 +453,6 @@ export type Words = {
   noteLookMenu: string;
   noteLookWord: string;
   alignMenu: string;
-  nodeColourMenu: string;
   toolMarker: string;
   toolPencil: string;
   toolDashed: string;
@@ -497,12 +496,6 @@ export type Words = {
 
 
   // --- Edytor mapy myśli na stronie ---
-  nodeGraphite: string;
-  nodeTeal: string;
-  nodeBurgundy: string;
-  nodeIndigo: string;
-  nodeSunny: string;
-  nodePlum: string;
   fontBody: string;
   fontHeading: string;
   fontMono: string;
@@ -511,9 +504,9 @@ export type Words = {
   nodeWord: string;
   childWord: string;
   besideWord: string;
-  pickTarget: string;
-  pickSource: string;
   connectWord: string;
+  connectFinish: string;
+  connectHint: string;
   deleteNode: string;
   undoWord: string;
   redoWord: string;
@@ -521,10 +514,7 @@ export type Words = {
   zoomOutWord: string;
   zoomInWord: string;
   fitAll: string;
-  nodeLookToolbar: string;
-  turnIntoRectangle: string;
-  turnIntoOval: string;
-  nodeShape: string;
+  mapViewControls: string;
   smallerTextWord: string;
   largerTextWord: string;
   ownFrameColour: string;
@@ -532,10 +522,45 @@ export type Words = {
   expandBranch: string;
   collapseBranch: string;
   nodeTextLabel: string;
-  nodeTextIdle: string;
   mindMapCanvas: string;
-  clickToRemoveEdge: string;
-  mindMapHints: string;
+  selectedNode: string;
+  editNodeText: string;
+  moreMenu: string;
+  mmKeyDoubleClick: string;
+  mmKeyDrag: string;
+  mmScDoubleClick: string;
+  mmScEnter: string;
+  mmScTab: string;
+  mmScDelete: string;
+  mmScPan: string;
+  mmScEscape: string;
+  nodeFontLabel: string;
+  nodeColourLabel: string;
+  nodeTextColourLabel: string;
+  colourFromTheme: string;
+  colourOwnWord: string;
+  themeColourButton: string;
+  shapeRectangle: string;
+  shapeOval: string;
+  connectionsLabel: string;
+  connectionsAbout: string;
+  nodeWithoutName: string;
+  disconnectWord: string;
+  keepConnection: string;
+  dragToConnect: string;
+  dragToResize: string;
+  releaseToConnect: string;
+  releaseOnEmpty: string;
+  emptyMap: string;
+  emptyMapAbout: string;
+  nodePlaceholder: string;
+  inkLabelWord: string;
+  inkLabelTitle: string;
+  inkLabelAbout: string;
+  inkLabelSheet: string;
+  inkLabelClear: string;
+  inkLabelDone: string;
+  inkLabelRemove: string;
 
 
   // --- Strona główna ---
@@ -1707,7 +1732,6 @@ const pl: Words = {
   noteLookMenu: "Wygląd całej notatki: krój, rozmiar, barwa",
   noteLookWord: "Notatka",
   alignMenu: "Wyrównanie",
-  nodeColourMenu: "Własne barwy węzła: ramka i pismo",
   toolMarker: "Pisak",
   toolPencil: "Ołówek",
   toolDashed: "Przerywana",
@@ -1749,12 +1773,6 @@ const pl: Words = {
   scPages: "Poprzednia / następna strona",
   handwritingCanvas: "Edytor odręczny",
 
-  nodeGraphite: "Grafit",
-  nodeTeal: "Morski",
-  nodeBurgundy: "Bordo",
-  nodeIndigo: "Indygo",
-  nodeSunny: "Słoneczny",
-  nodePlum: "Śliwkowy",
   fontBody: "Tekstowy",
   fontHeading: "Nagłówkowy",
   fontMono: "Maszynowy",
@@ -1763,9 +1781,11 @@ const pl: Words = {
   nodeWord: "Węzeł",
   childWord: "Gałąź",
   besideWord: "Obok",
-  pickTarget: "Wskaż cel…",
-  pickSource: "Wskaż źródło…",
   connectWord: "Połącz",
+  connectFinish: "Zakończ łączenie",
+  connectHint:
+    "Klikaj kolejne węzły, żeby połączyć je z wybranym. Skończysz tym samym " +
+    "przyciskiem albo klawiszem Esc.",
   deleteNode: "Usuń węzeł",
   undoWord: "Cofnij",
   redoWord: "Ponów",
@@ -1773,10 +1793,7 @@ const pl: Words = {
   zoomOutWord: "Oddal",
   zoomInWord: "Przybliż",
   fitAll: "Dopasuj do okna",
-  nodeLookToolbar: "Wygląd węzła",
-  turnIntoRectangle: "Zamień na prostokąt",
-  turnIntoOval: "Zamień na owal",
-  nodeShape: "Kształt węzła",
+  mapViewControls: "Widok planszy",
   smallerTextWord: "Mniejsze pismo",
   largerTextWord: "Większe pismo",
   ownFrameColour: "Własny kolor ramki węzła",
@@ -1784,14 +1801,48 @@ const pl: Words = {
   expandBranch: "Rozwiń gałąź",
   collapseBranch: "Zwiń gałąź",
   nodeTextLabel: "Tekst węzła",
-  nodeTextIdle:
-    "Kliknij węzeł, żeby go zaznaczyć. Podwójne kliknięcie pustego miejsca dodaje nowy.",
   mindMapCanvas: "Edytor mapy myśli",
-  clickToRemoveEdge: "Kliknij, aby usunąć połączenie",
-  mindMapHints:
-    "dwukrotne kliknięcie węzła zmienia jego tekst · Ctrl i przeciągnięcie " +
-    "przesuwa planszę · Shift i kółko myszy przesuwa w bok · Tab dodaje gałąź, " +
-    "Delete usuwa węzeł",
+  selectedNode: "Wybrany węzeł",
+  editNodeText: "Zmień tekst węzła",
+  moreMenu: "Więcej",
+  mmKeyDoubleClick: "dwuklik",
+  mmKeyDrag: "przeciągnij tło",
+  mmScDoubleClick: "W pustym miejscu - nowy węzeł, w węźle - zmiana tekstu",
+  mmScEnter: "Zmień tekst wybranego węzła",
+  mmScTab: "Dodaj gałąź do wybranego węzła",
+  mmScDelete: "Usuń wybrany węzeł albo linię",
+  mmScPan: "Przesuń planszę (Shift + kółko - w bok)",
+  mmScEscape: "Odznacz, zakończ łączenie, wyjdź z pełnego ekranu",
+  nodeFontLabel: "Pismo",
+  nodeColourLabel: "Kolor węzła",
+  nodeTextColourLabel: "Kolor pisma",
+  colourFromTheme: "dobierany do motywu",
+  colourOwnWord: "własny",
+  themeColourButton: "Z motywu",
+  shapeRectangle: "Prostokąt",
+  shapeOval: "Owal",
+  connectionsLabel: "Połączenia",
+  connectionsAbout: "Możesz też kliknąć linię na planszy i rozłączyć ją tam.",
+  nodeWithoutName: "węzeł bez nazwy",
+  disconnectWord: "Rozłącz",
+  keepConnection: "Zostaw połączenie",
+  dragToConnect: "Przeciągnij do innego węzła, żeby je połączyć, albo na puste miejsce, żeby dodać nowy",
+  dragToResize: "Przeciągnij, żeby zmienić rozmiar węzła",
+  releaseToConnect: "Puść, żeby połączyć.",
+  releaseOnEmpty: "Puść na pustym miejscu, żeby dołożyć tam nowy węzeł.",
+  emptyMap: "Pusta mapa",
+  emptyMapAbout:
+    "Dodaj pierwszy węzeł przyciskiem „Węzeł” albo kliknij dwa razy w planszę, " +
+    "a potem dokładaj gałęzie.",
+  nodePlaceholder: "Kliknij dwa razy, aby wpisać",
+  inkLabelWord: "Podpis",
+  inkLabelTitle: "Podpis rysikiem",
+  inkLabelAbout:
+    "Napisz hasło myszką, rysikiem albo palcem. Podpis dopasuje się do ramki węzła.",
+  inkLabelSheet: "Pole do pisania",
+  inkLabelClear: "Wyczyść",
+  inkLabelDone: "Gotowe",
+  inkLabelRemove: "Usuń podpis",
 
   homeEyebrow: "Notatnik",
   homeTitleBefore: "Jeden ",
@@ -3152,7 +3203,6 @@ const en: Words = {
   noteLookMenu: "Whole note: font, size, colour",
   noteLookWord: "Note",
   alignMenu: "Alignment",
-  nodeColourMenu: "Own node colours: frame and text",
   toolMarker: "Pen",
   toolPencil: "Pencil",
   toolDashed: "Dashed",
@@ -3194,12 +3244,6 @@ const en: Words = {
   scPages: "Previous / next page",
   handwritingCanvas: "Handwriting editor",
 
-  nodeGraphite: "Graphite",
-  nodeTeal: "Teal",
-  nodeBurgundy: "Burgundy",
-  nodeIndigo: "Indigo",
-  nodeSunny: "Sunny",
-  nodePlum: "Plum",
   fontBody: "Body",
   fontHeading: "Display",
   fontMono: "Typewriter",
@@ -3208,9 +3252,11 @@ const en: Words = {
   nodeWord: "Node",
   childWord: "Branch",
   besideWord: "Beside",
-  pickTarget: "Pick the target…",
-  pickSource: "Pick the source…",
   connectWord: "Connect",
+  connectFinish: "Finish connecting",
+  connectHint:
+    "Click the nodes you want joined to the selected one. The same button or " +
+    "the Esc key finishes.",
   deleteNode: "Delete the node",
   undoWord: "Undo",
   redoWord: "Redo",
@@ -3218,10 +3264,7 @@ const en: Words = {
   zoomOutWord: "Zoom out",
   zoomInWord: "Zoom in",
   fitAll: "Fit to window",
-  nodeLookToolbar: "Node appearance",
-  turnIntoRectangle: "Turn into a rectangle",
-  turnIntoOval: "Turn into an oval",
-  nodeShape: "Node shape",
+  mapViewControls: "Board view",
   smallerTextWord: "Smaller text",
   largerTextWord: "Larger text",
   ownFrameColour: "Your own node frame colour",
@@ -3229,14 +3272,48 @@ const en: Words = {
   expandBranch: "Expand the branch",
   collapseBranch: "Collapse the branch",
   nodeTextLabel: "Node text",
-  nodeTextIdle:
-    "Click a node to select it. Double-clicking empty space adds a new one.",
   mindMapCanvas: "Mind map editor",
-  clickToRemoveEdge: "Click to remove this connection",
-  mindMapHints:
-    "double-click a node to change its text · Ctrl and drag pans the board · Shift " +
-    "and the mouse wheel scrolls sideways · Tab adds a branch, Delete removes the " +
-    "node",
+  selectedNode: "Selected node",
+  editNodeText: "Edit the node text",
+  moreMenu: "More",
+  mmKeyDoubleClick: "double-click",
+  mmKeyDrag: "drag the background",
+  mmScDoubleClick: "On empty space a new node, on a node - edit its text",
+  mmScEnter: "Edit the text of the selected node",
+  mmScTab: "Add a branch to the selected node",
+  mmScDelete: "Delete the selected node or line",
+  mmScPan: "Pan the board (Shift + wheel - sideways)",
+  mmScEscape: "Deselect, finish connecting, leave full screen",
+  nodeFontLabel: "Text",
+  nodeColourLabel: "Node colour",
+  nodeTextColourLabel: "Text colour",
+  colourFromTheme: "follows the theme",
+  colourOwnWord: "your own",
+  themeColourButton: "From the theme",
+  shapeRectangle: "Rectangle",
+  shapeOval: "Oval",
+  connectionsLabel: "Connections",
+  connectionsAbout: "You can also click a line on the board and disconnect it there.",
+  nodeWithoutName: "unnamed node",
+  disconnectWord: "Disconnect",
+  keepConnection: "Keep the connection",
+  dragToConnect: "Drag onto another node to connect them, or onto empty space to add a new one",
+  dragToResize: "Drag to resize the node",
+  releaseToConnect: "Release to connect.",
+  releaseOnEmpty: "Release on empty space to add a new node there.",
+  emptyMap: "Empty map",
+  emptyMapAbout:
+    "Add the first node with the Node button, or double-click the board, then " +
+    "add branches.",
+  nodePlaceholder: "Double-click to type",
+  inkLabelWord: "Label",
+  inkLabelTitle: "Label with the stylus",
+  inkLabelAbout:
+    "Write the label with the mouse, a stylus or a finger. It will fit the node frame.",
+  inkLabelSheet: "Writing area",
+  inkLabelClear: "Clear",
+  inkLabelDone: "Done",
+  inkLabelRemove: "Remove the label",
 
   homeEyebrow: "Notebook",
   homeTitleBefore: "One ",

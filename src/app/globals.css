@@ -3545,6 +3545,634 @@ span.hw-dock-label {
   padding-block: 4px;
 }
 
+/* --- Mapa myśli (MindMapEditor.tsx) ---
+
+  Jak na tablicy (Whiteboard, Canva): plansza zajmuje prawie całe okno, nad
+  wybranym węzłem pływa jego mały pasek, a w prawym dolnym rogu stoi
+  przybliżenie z pełnym ekranem. Nad planszą jeden pasek, jak w notatce
+  tekstowej. Na pełnym ekranie plansza przykrywa stronę, a tytuł i zapis idą
+  do górnego paska.
+*/
+.mm-editor {
+  padding: 22px 24px;
+}
+
+/* Bez overflow: hidden - menu paska węzła może wyjść poza planszę. Samą
+   planszę przycina SVG. */
+.mm-board {
+  position: relative;
+  height: calc(100vh - 210px);
+  height: calc(100dvh - 210px);
+  min-height: 420px;
+  margin: 10px 0 14px;
+  background: var(--desk);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  touch-action: none;
+}
+
+.mm-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  outline: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mm-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mm-panning .mm-canvas {
+  cursor: grabbing;
+}
+
+.mm-node {
+  cursor: move;
+}
+
+.mm-connecting .mm-canvas,
+.mm-connecting .mm-node {
+  cursor: crosshair;
+}
+
+.mm-grid-dot {
+  fill: var(--rule);
+}
+
+/*
+  Barwa węzła. Z palety przychodzą dwie wartości (--tint i --tint-dark), a
+  motyw wybiera jedną - jak w aplikacji, gdzie ta sama barwa jest na ciemnej
+  kartce jaśniejsza. Własna barwa przychodzi wprost jako --node.
+*/
+.mm-tinted {
+  --node: var(--tint, var(--accent));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mm-tinted {
+    --node: var(--tint-dark, var(--accent));
+  }
+}
+
+:root[data-theme="dark"] .mm-tinted {
+  --node: var(--tint-dark, var(--accent));
+}
+
+/* Węzeł: kartka z leciutkim odcieniem swojej barwy i miękkim cieniem. */
+.mm-frame {
+  fill: color-mix(in srgb, var(--node) 7%, var(--sheet));
+  stroke: var(--node);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.1));
+}
+
+.mm-frame.mm-root {
+  fill: color-mix(in srgb, var(--node) 15%, var(--sheet));
+  stroke-width: 2.5;
+}
+
+.mm-frame.mm-target {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.mm-node:hover .mm-frame:not(.mm-target) {
+  stroke-width: 2;
+}
+
+.mm-node:hover .mm-frame.mm-root:not(.mm-target) {
+  stroke-width: 3;
+}
+
+.mm-ink path {
+  fill: none;
+  stroke: var(--node);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.mm-placeholder {
+  color: var(--text-muted);
+  font-size: 0.85em;
+}
+
+.mm-edge-hit {
+  cursor: pointer;
+}
+
+/* Kółko gałęzi: rozwiniętą widać przy wskazaniu albo zaznaczeniu węzła,
+   zwiniętą zawsze - z liczbą schowanych węzłów. */
+.mm-toggle {
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.mm-node:hover .mm-toggle,
+.mm-selected .mm-toggle,
+.mm-toggle-closed,
+.mm-toggle:focus-visible {
+  opacity: 1;
+}
+
+.mm-toggle circle {
+  fill: var(--sheet);
+  stroke: var(--node);
+  stroke-width: 1.3;
+  vector-effect: non-scaling-stroke;
+}
+
+.mm-toggle path {
+  fill: none;
+  stroke: var(--node);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mm-toggle-closed circle {
+  fill: var(--node);
+}
+
+.mm-toggle text {
+  fill: var(--sheet);
+  font-family: var(--font-body);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.mm-toggle:hover circle {
+  stroke-width: 2;
+}
+
+/* Ramka zaznaczenia i uchwyty - akcent, w pikselach ekranu. */
+.mm-selection {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.mm-selection-dashed {
+  stroke-dasharray: 5 4;
+}
+
+.mm-connect-handle {
+  cursor: crosshair;
+}
+
+.mm-connect-handle circle {
+  fill: var(--accent);
+  stroke: var(--sheet);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.mm-connect-handle:hover circle {
+  stroke-width: 3;
+}
+
+.mm-connect-handle path {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mm-resize-handle {
+  fill: var(--sheet);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+
+.mm-drag-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* --- Nakładki na planszy --- */
+
+.mm-tally {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--desk) 85%, transparent);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.mm-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(560px, calc(100% - 24px));
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  text-align: center;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+}
+
+.mm-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.mm-empty-title {
+  margin: 0 0 6px;
+  font-family: var(--font-heading);
+  font-size: 20px;
+}
+
+.mm-empty .small {
+  max-width: 360px;
+  margin: 0;
+}
+
+.mm-dock,
+.mm-edge-bar,
+.mm-nodebar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--sheet);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+.mm-dock {
+  right: 12px;
+  bottom: 12px;
+}
+
+.mm-dock button.compact,
+.mm-edge-bar button.compact,
+.mm-nodebar button.compact {
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.mm-dock button.compact.icon-only,
+.mm-edge-bar button.compact.icon-only,
+.mm-nodebar button.compact.icon-only {
+  width: 32px;
+  min-width: 32px;
+}
+
+.mm-dock button.compact:hover:not(:disabled),
+.mm-edge-bar button.compact:hover:not(:disabled),
+.mm-nodebar button.compact:hover:not(:disabled) {
+  background: var(--desk);
+}
+
+.mm-dock button.compact.on,
+.mm-nodebar button.compact.on {
+  border-color: var(--accent);
+  background: var(--accent-haze);
+}
+
+.mm-dock .toolbar-sep,
+.mm-nodebar .toolbar-sep {
+  min-height: 20px;
+  margin-inline: 3px;
+}
+
+.mm-zoom-label {
+  min-width: 54px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Kliknięta linia - u dołu z lewej, z dala od przybliżenia. */
+.mm-edge-bar {
+  left: 12px;
+  bottom: 12px;
+  gap: 6px;
+  max-width: calc(100% - 300px);
+  padding-left: 12px;
+}
+
+.mm-edge-names {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Pasek wybranego węzła: tuż nad węzłem, na środku jego szerokości. */
+.mm-nodebar {
+  z-index: 5;
+  width: max-content;
+}
+
+.mm-nodebar .toolbar-menu-trigger {
+  min-height: 32px;
+}
+
+.mm-nodebar .toolbar-menu-swatch {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+}
+
+.mm-font-face {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.mm-size-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mm-size {
+  min-width: 22px;
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-nodebar .toolbar-menu-panel {
+  cursor: default;
+}
+
+.mm-nodebar-low .toolbar-menu-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.mm-swatches {
+  display: grid;
+  grid-template-columns: repeat(7, 26px);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px;
+}
+
+.mm-swatches .ink-swatch,
+.mm-own-colour {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+}
+
+/* Własna barwa: kółko z tęczą przeglądarki w środku. */
+.mm-own-colour {
+  padding: 0;
+  overflow: hidden;
+  border: 2px dashed var(--rule);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mm-own-colour::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.mm-own-colour::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
+}
+
+.mm-own-colour::-moz-color-swatch {
+  border: none;
+  border-radius: 50%;
+}
+
+/* Bez własnej barwy kółko pokazuje tęczę - widać, że to wybór dowolnego
+   odcienia, a nie kolejna kropka palety. */
+.mm-own-colour:not(.active)::-webkit-color-swatch {
+  background-image: conic-gradient(#e0473c, #e5b13a, #59b35b, #3aa6c9, #5a5fd6, #c64fb3, #e0473c);
+}
+
+.mm-own-colour:not(.active)::-moz-color-swatch {
+  background-image: conic-gradient(#e0473c, #e5b13a, #59b35b, #3aa6c9, #5a5fd6, #c64fb3, #e0473c);
+}
+
+.mm-own-colour.active {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 4px var(--accent);
+}
+
+.mm-colour-panel {
+  min-width: 300px;
+}
+
+.mm-colour-state {
+  flex: 1;
+}
+
+.mm-more-panel {
+  min-width: 240px;
+}
+
+.mm-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+
+.mm-connections li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mm-connection-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mm-connections button.compact.icon-only {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-color: transparent;
+  background: transparent;
+}
+
+button.menu-item.mm-danger-item {
+  color: var(--warning);
+}
+
+/* Okienko skrótów nad przyciskami przybliżenia. */
+.mm-board .mm-help {
+  top: auto;
+  bottom: 60px;
+  z-index: 6;
+}
+
+.mm-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--desk);
+}
+
+/* Plansza na pełnym ekranie sięga brzegów okna. */
+.mm-fullscreen .mm-board {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  margin: 0 -10px -10px;
+  border-width: var(--hairline) 0 0;
+  border-radius: 0;
+}
+
+/* Okienko „Podpis rysikiem". */
+.mm-ink-box {
+  width: min(620px, 100%);
+}
+
+.mm-ink-sheet {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 560 / 240;
+  margin-bottom: 12px;
+  background: var(--desk);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.mm-ink-line {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 4 6;
+}
+
+.mm-ink-stroke {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mm-ink-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.confirm-box .mm-ink-actions button.icon-only {
+  width: 40px;
+  padding: 0;
+}
+
+@media (max-width: 600px) {
+  .mm-editor {
+    padding: 14px 12px;
+  }
+
+  .mm-board {
+    height: calc(100dvh - 170px);
+    min-height: 360px;
+  }
+
+  /* Na telefonie pasek węzła leży na dole planszy całą szerokością (jak
+     panel w aplikacji), a przybliżenie idzie do góry. */
+  .mm-nodebar {
+    left: 8px !important;
+    right: 8px;
+    top: auto !important;
+    bottom: 8px;
+    width: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .mm-nodebar .toolbar-menu-panel {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
+  .mm-dock {
+    top: 8px;
+    right: 8px;
+    bottom: auto;
+  }
+
+  .mm-tally,
+  .mm-help-button {
+    display: none;
+  }
+
+  .mm-banner {
+    top: auto;
+    bottom: 8px;
+  }
+
+  .mm-edge-bar {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    max-width: none;
+  }
+
+  .mm-edge-names {
+    flex: 1;
+  }
+
+  .mm-board .mm-help {
+    top: 56px;
+    bottom: auto;
+  }
+}
+
 @media (max-width: 600px) {
   .hw-editor {
     padding: 14px 12px;
