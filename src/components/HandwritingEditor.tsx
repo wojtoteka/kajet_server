@@ -71,6 +71,14 @@ import { useLiveNote } from "@/components/useLiveNote";
 import { LivePresence } from "@/components/LivePresence";
 import type { Json } from "@/lib/live/merge";
 import { TITLE_LIMIT } from "@/lib/note-title";
+import {
+  A4_HEIGHT,
+  edgePoint,
+  fitHeightsToContent,
+  grownPages,
+  insidePage,
+  pageHeight,
+} from "@/lib/handwriting/pages";
 
 type ActionResult = {
   error?: string;
@@ -199,36 +207,8 @@ const HANDLE_RADIUS = 7;
 
 /** O tyle uchwyt obrotu odsuwa się nad górną krawędź. */
 const ROTATE_GAP = 28;
-const PAGE_GROW_MARGIN = 96;
-const PAGE_GROW_STEP = 240;
-const MIN_PAGE_HEIGHT = 842;
-
-/** Najniższy punkt zawartości strony: kresek, kształtów, zdjęć i pól tekstowych. */
-function pageContentBottom(entry: Page, draft?: Stroke | null): number {
-  let bottom = 0;
-  const strokes = draft ? [...(entry.strokes ?? []), draft] : entry.strokes ?? [];
-  for (const stroke of strokes) {
-    const points = stroke.points ?? [];
-    for (let i = 1; i < points.length; i += VALUES_PER_POINT) {
-      if (points[i] > bottom) bottom = points[i];
-    }
-  }
-  for (const shape of entry.shapes ?? []) bottom = Math.max(bottom, shapeBounds(shape).bottom);
-  for (const image of entry.images ?? []) bottom = Math.max(bottom, image.y + image.height);
-  for (const box of entry.texts ?? []) bottom = Math.max(bottom, box.y + box.height);
-  return bottom;
-}
-
-/**
- * Zapas wysokości płótna z zawartości, nie z pozycji kursora. Wcześniej
- * strona rosła przy każdym ruchu wskaźnika nad dolną krawędzią - samo
- * zjeżdżanie w dół do przycisku „Zapisz" wydłużało ją w nieskończoność
- * i przycisk uciekał. Ta liczba zostaje w edytorze; do content.json nie idzie.
- */
-function fittedPageHeight(entry: Page, draft?: Stroke | null): number {
-  const needed = pageContentBottom(entry, draft) + PAGE_GROW_MARGIN;
-  return Math.max(MIN_PAGE_HEIGHT, Math.ceil(needed / PAGE_GROW_STEP) * PAGE_GROW_STEP);
-}
+/** Strona nowej notatki, zanim przyjdzie z dokumentu cokolwiek innego. */
+const MIN_PAGE_HEIGHT = A4_HEIGHT;
 
 export function HandwritingEditor({
   action,
@@ -271,6 +251,7 @@ export function HandwritingEditor({
     safeAction(action, { error: words.saveLost }, { error: words.saveOutdated }),
     {},
   );
+  // Strony z atramentem pod dolną krawędzią wydłuża efekt niżej, przy autozapisie.
   const [pages, setPages] = useState<Page[]>(initial.pages);
   const [noteTitle, setNoteTitle] = useState(title);
   const [pageIndex, setPageIndex] = useState(0);
@@ -338,6 +319,14 @@ export function HandwritingEditor({
     stroke: Stroke;
     startedAt: number;
     lastSample: number;
+    /**
+     * Pisak zjechał z kartki: kreska skończyła się na brzegu, a następna
+     * zacznie się, gdy wróci (PageEdge w aplikacji). Trzymamy ostatni punkt
+     * poza kartką, żeby nowa kreska zaczęła się dokładnie na brzegu.
+     */
+    outside: { x: number; y: number } | null;
+    /** Ostatni punkt na kartce - z niego liczymy miejsce wyjścia. */
+    last: { x: number; y: number };
   } | null>(null);
   const erasing = useRef(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -352,11 +341,14 @@ export function HandwritingEditor({
 
   const page = pages[pageIndex] ?? pages[0];
   const width = page?.width ?? 595;
-  // Płótno może urosnąć przy pisaniu przy krawędzi, ale nie kurczy kartki
-  // zapisanej na tablecie (długa strona ma zostać długa).
-  const height = page
-    ? Math.max(page.height ?? MIN_PAGE_HEIGHT, fittedPageHeight(page, draft))
-    : MIN_PAGE_HEIGHT;
+  /*
+    Płótno ma dokładnie wymiary kartki z dokumentu - tak jak w aplikacji, która
+    przycina rysunek do strony. Wcześniej płótno rosło pod piszącym, ale do
+    zapisu szła stara wysokość: na tablecie dolna część pisma znikała. Teraz
+    strona rośnie naprawdę (grownPages): w trybie A4 dochodzi nowa strona,
+    a długa strona wydłuża się i ta wysokość idzie do zapisu.
+  */
+  const height = page ? pageHeight(page) : MIN_PAGE_HEIGHT;
 
   const payload = useMemo(
     () =>
@@ -425,6 +417,17 @@ export function HandwritingEditor({
   });
 
   /*
+    Strony, którym atrament wystaje pod dolną krawędź (zapisał go tak dawny
+    edytor na stronie), wydłużają się przy otwarciu - aplikacja przycina
+    rysunek do kartki i tamtego pisma nie pokazywała. Naprawa idzie PO
+    pierwszym zdjęciu stanu przez autozapis - inaczej autozapis wziąłby
+    naprawioną kartkę za już zapisaną i nic by nie wysłał.
+  */
+  useEffect(() => {
+    setPages((list) => fitHeightsToContent(list));
+  }, []);
+
+  /*
     Zapis przyciskiem idzie tą samą drogą co autozapis. Gdyby szedł przez
     action={...} formularza, React po każdym zapisie czyściłby pola formularza.
   */
@@ -488,23 +491,48 @@ export function HandwritingEditor({
     startTransition(() => uploadSubmit(data));
   }
 
+  /** Punkt ekranu w układzie strony, także poza kartką. */
+  const clientToPageRaw = useCallback((clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    const local = point.matrixTransform(matrix.inverse());
+    return { x: local.x, y: local.y };
+  }, []);
+
+  /** To samo, ale dosunięte do kartki - dla kształtów, gumki i zdjęć. */
   const clientToPage = useCallback(
     (clientX: number, clientY: number) => {
-      const svg = svgRef.current;
-      if (!svg) return { x: 0, y: 0 };
-      const point = svg.createSVGPoint();
-      point.x = clientX;
-      point.y = clientY;
-      const matrix = svg.getScreenCTM();
-      if (!matrix) return { x: 0, y: 0 };
-      const local = point.matrixTransform(matrix.inverse());
+      const raw = clientToPageRaw(clientX, clientY);
       return {
-        x: Math.max(0, Math.min(width, local.x)),
-        y: Math.max(0, local.y),
+        x: Math.max(0, Math.min(width, raw.x)),
+        y: Math.max(0, Math.min(height, raw.y)),
       };
     },
-    [width],
+    [clientToPageRaw, width, height],
   );
+
+  /**
+   * Gotowa kreska ląduje na stronie, a kartka rośnie jak w aplikacji: przy
+   * dolnej krawędzi ostatniej strony dochodzi nowa strona (A4) albo długa
+   * strona wydłuża się o krok.
+   */
+  function commitStroke(index: number, finished: Stroke) {
+    setPages((list) =>
+      grownPages(
+        list.map((entry, i) =>
+          i === index ? { ...entry, strokes: [...(entry.strokes ?? []), finished] } : entry,
+        ),
+        index,
+        initial.pageMode,
+      ),
+    );
+    added.current.push({ kind: "stroke", page: index, id: finished.id });
+  }
 
   function patchPage(index: number, transform: (current: Page) => Page) {
     setPages((list) => list.map((entry, i) => (i === index ? transform(entry) : entry)));
@@ -665,10 +693,15 @@ export function HandwritingEditor({
     const drawn = draftShape;
     setDraftShape(null);
     if (!drawn || !shapeBigEnough(drawn)) return;
-    patchPage(pageIndex, (current) => ({
-      ...current,
-      shapes: [...(current.shapes ?? []), drawn],
-    }));
+    setPages((list) =>
+      grownPages(
+        list.map((entry, i) =>
+          i === pageIndex ? { ...entry, shapes: [...(entry.shapes ?? []), drawn] } : entry,
+        ),
+        pageIndex,
+        initial.pageMode,
+      ),
+    );
     added.current.push({ kind: "shape", page: pageIndex, id: drawn.id });
     setSelectedShape(drawn.id);
   }
@@ -732,7 +765,13 @@ export function HandwritingEditor({
       input: pointerKind(event),
       pressure,
     });
-    drawing.current = { stroke, startedAt: performance.now(), lastSample: 0 };
+    drawing.current = {
+      stroke,
+      startedAt: performance.now(),
+      lastSample: 0,
+      outside: null,
+      last: { x, y },
+    };
     setDraft(stroke);
   }
 
@@ -774,10 +813,59 @@ export function HandwritingEditor({
     if (!session) return;
 
     const elapsed = performance.now() - session.startedAt;
+    const pressure = event.pressure && event.pressure > 0 ? event.pressure : 0.5;
+    const raw = clientToPageRaw(event.clientX, event.clientY);
+    const onSheet = insidePage(raw.x, raw.y, width, height);
+
+    if (session.outside) {
+      // Pisak wraca na kartkę: nowa kreska od brzegu, tym samym narzędziem.
+      if (!onSheet) {
+        session.outside = raw;
+        return;
+      }
+      const entry = edgePoint(raw, session.outside, width, height);
+      const fresh = appendStrokePoint(
+        beginStroke({
+          tool: session.stroke.tool,
+          color: session.stroke.color,
+          size: session.stroke.size,
+          x: entry.x,
+          y: entry.y,
+          input: session.stroke.input,
+          pressure,
+        }),
+        raw.x,
+        raw.y,
+        8,
+        pressure,
+      );
+      drawing.current = {
+        stroke: fresh,
+        startedAt: performance.now() - 8,
+        lastSample: 8,
+        outside: null,
+        last: raw,
+      };
+      setDraft(fresh);
+      return;
+    }
+
+    if (!onSheet) {
+      // Kreska kończy się na brzegu - atrament poza kartką byłby w pliku,
+      // ale aplikacja by go nie pokazała.
+      const exit = edgePoint(session.last, raw, width, height);
+      const finished = appendStrokePoint(session.stroke, exit.x, exit.y, elapsed, pressure);
+      session.outside = raw;
+      session.stroke = finished;
+      setDraft(null);
+      commitStroke(pageIndex, finished);
+      return;
+    }
+
     if (elapsed - session.lastSample < 8 && session.stroke.points!.length > 6) return;
     session.lastSample = elapsed;
-    const pressure = event.pressure && event.pressure > 0 ? event.pressure : 0.5;
-    const next = appendStrokePoint(session.stroke, x, y, elapsed, pressure);
+    session.last = raw;
+    const next = appendStrokePoint(session.stroke, raw.x, raw.y, elapsed, pressure);
     session.stroke = next;
     setDraft(next);
   }
@@ -797,13 +885,10 @@ export function HandwritingEditor({
       setDraft(null);
       return;
     }
-    const finished = session.stroke;
     setDraft(null);
-    patchPage(pageIndex, (current) => ({
-      ...current,
-      strokes: [...(current.strokes ?? []), finished],
-    }));
-    added.current.push({ kind: "stroke", page: pageIndex, id: finished.id });
+    // Kreska, która zeszła z kartki, leży już na stronie.
+    if (session.outside) return;
+    commitStroke(pageIndex, session.stroke);
   }
 
   function clearPage() {
@@ -1391,7 +1476,7 @@ export function HandwritingEditor({
       <div className="row-spread" style={{ marginTop: 10, marginBottom: 8 }}>
         <p className="small" style={{ margin: 0 }}>
           {words.pageWord} {pageIndex + 1} {words.ofWord} {pages.length} ·{" "}
-          {words.pageGrowsHint}
+          {initial.pageMode === "scroll" ? words.pageGrowsHint : words.pageAddsHint}
         </p>
         <div className="row">
           <button

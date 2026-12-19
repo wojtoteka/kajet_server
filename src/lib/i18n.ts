@@ -431,6 +431,7 @@ export type Words = {
   previousPage: string;
   nextPage: string;
   pageGrowsHint: string;
+  pageAddsHint: string;
   handwritingCanvas: string;
 
 
@@ -1624,6 +1625,7 @@ const pl: Words = {
   previousPage: "Poprzednia strona",
   nextPage: "Następna strona",
   pageGrowsHint: "strona rośnie, kiedy piszesz przy dolnej krawędzi",
+  pageAddsHint: "nowa strona dochodzi, kiedy piszesz przy dolnej krawędzi",
   handwritingCanvas: "Edytor odręczny",
 
   nodeGraphite: "Grafit",
@@ -3008,6 +3010,7 @@ const en: Words = {
   previousPage: "Previous page",
   nextPage: "Next page",
   pageGrowsHint: "the page grows as you write near the bottom",
+  pageAddsHint: "a new page is added as you write near the bottom",
   handwritingCanvas: "Handwriting editor",
 
   nodeGraphite: "Graphite",
