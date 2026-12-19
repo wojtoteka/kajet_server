@@ -40,14 +40,19 @@ export const SheetPage = memo(function SheetPage({
   page,
   noteBackground,
   imageUrl,
-  hiddenTextId,
+  hidden,
 }: {
   page: Page;
   noteBackground: string;
   imageUrl: (asset: string) => string;
-  /** Pole tekstowe, które właśnie się edytuje - leży wtedy na nim pole do pisania. */
-  hiddenTextId?: string | null;
+  /**
+   * Rzeczy, których kartka chwilowo nie rysuje: przeciągane zaznaczenie leci
+   * wtedy nad pulpitem, a edytowane pole tekstowe ma na sobie pole do pisania.
+   */
+  hidden?: ReadonlySet<string> | null;
 }) {
+  const shown = <T extends { id: string }>(list: T[] | undefined): T[] =>
+    hidden && hidden.size > 0 ? (list ?? []).filter((entry) => !hidden.has(entry.id)) : (list ?? []);
   const width = pageWidth(page);
   const height = pageHeight(page);
   const kind = page.background ?? noteBackground;
@@ -61,21 +66,48 @@ export const SheetPage = memo(function SheetPage({
     >
       <rect width={width} height={height} fill="var(--sheet)" />
       <PageBackdrop kind={kind} width={width} height={height} />
-      {(page.images ?? []).map((image) => (
-        <PageImage key={image.id} image={image} href={imageUrl(image.asset)} />
-      ))}
-      {(page.shapes ?? []).map((shape) => (
-        <ShapeMark key={shape.id} shape={shape} />
-      ))}
-      {(page.strokes ?? []).map((stroke) => (
-        <StrokeMark key={stroke.id} stroke={stroke} />
-      ))}
-      {(page.texts ?? []).map((box) =>
-        box.id === hiddenTextId ? null : <TextBoxMark key={box.id} box={box} />,
-      )}
+      <ItemMarks
+        images={shown(page.images)}
+        shapes={shown(page.shapes)}
+        strokes={shown(page.strokes)}
+        texts={shown(page.texts)}
+        imageUrl={imageUrl}
+      />
     </svg>
   );
 });
+
+/** Rzeczy kartki w kolejności aplikacji: zdjęcia, kształty, atrament, pola tekstowe. */
+export function ItemMarks({
+  images,
+  shapes,
+  strokes,
+  texts,
+  imageUrl,
+}: {
+  images: Image[];
+  shapes: Shape[];
+  strokes: Stroke[];
+  texts: TextBox[];
+  imageUrl: (asset: string) => string;
+}) {
+  return (
+    <>
+      {images.map((image) => (
+        <PageImage key={image.id} image={image} href={imageUrl(image.asset)} />
+      ))}
+      {shapes.map((shape) => (
+        <ShapeMark key={shape.id} shape={shape} />
+      ))}
+      {strokes.map((stroke) => (
+        <StrokeMark key={stroke.id} stroke={stroke} />
+      ))}
+      {texts.map((box) => (
+        <TextBoxMark key={box.id} box={box} />
+      ))}
+    </>
+  );
+}
 
 export const StrokeMark = memo(function StrokeMark({ stroke }: { stroke: Stroke }) {
   const path = strokePath(stroke);

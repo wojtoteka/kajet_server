@@ -65,6 +65,7 @@ import { LivePresence } from "@/components/LivePresence";
 import type { Json } from "@/lib/live/merge";
 import { TITLE_LIMIT } from "@/lib/note-title";
 import {
+  PAGE_GAP,
   blankPageLike,
   edgePoint,
   fitHeightsToContent,
@@ -87,7 +88,32 @@ import {
   type DeskLayout,
   type View,
 } from "@/lib/handwriting/view";
-import { ShapeMark, SheetPage, StrokeMark } from "@/components/handwriting/SheetPage";
+import { ItemMarks, ShapeMark, SheetPage, StrokeMark } from "@/components/handwriting/SheetPage";
+import {
+  CLIP_KEY,
+  CLIP_STORE_LIMIT,
+  PasteSpots,
+  clipFor,
+  freshIds,
+  idsOf,
+  itemsOutline,
+  landing,
+  makeClip,
+  parseClip,
+  pasteOffset,
+  pickAll,
+  pickInLasso,
+  pickedCount,
+  pickedItems,
+  replaceItems,
+  translateItems,
+  withItems,
+  withoutPicked,
+  type Box,
+  type Clip,
+  type Items,
+  type Selection,
+} from "@/lib/handwriting/selection";
 import {
   DEFAULT_PEN_PREFS,
   ERASER_RADII,
@@ -140,7 +166,7 @@ function inkPiece(document: Json): InkPiece | null {
 type Action = (previous: ActionResult, data: FormData) => Promise<ActionResult>;
 
 /** „select" nie rysuje - służy do przesuwania wstawionych zdjęć. „hand" przesuwa pulpit. */
-type Tool = "pen" | "highlighter" | "eraser" | "select" | "shapes" | "hand";
+type Tool = "pen" | "highlighter" | "eraser" | "lasso" | "select" | "shapes" | "hand";
 
 type Point = { x: number; y: number };
 
@@ -189,6 +215,10 @@ type Gesture =
       last: Point;
     }
   | { kind: "erase"; pointer: number; pageId: string }
+  /** Obrysowywanie lassem - punkty w układzie strony. */
+  | { kind: "lasso"; pointer: number; pageId: string; points: number[] }
+  /** Przeciąganie zaznaczenia: rzeczy sprzed gestu i przesunięcie od jego początku. */
+  | { kind: "drag"; pointer: number; pageId: string; start: Point; items: Items; dx: number; dy: number }
   | { kind: "shape"; pointer: number; pageId: string; drag: ShapeDrag }
   | {
       kind: "image";
@@ -303,7 +333,10 @@ function typingTarget(target: EventTarget | null): boolean {
 function shortcutRows(words: Words): [string[], string][] {
   return [
     [["P", "F", "O", "D"], words.scPens],
-    [["M", "E", "S", "V", "H"], words.scTools],
+    [["M", "E", "L", "S", "V", "H"], words.scTools],
+    [["Ctrl", "+", "C", "/", "X", "/", "V"], words.scClipboard],
+    [["Ctrl", "+", "A"], words.scSelectAll],
+    [["←", "↑", "→", "↓"], words.scNudge],
     [["E", "E"], words.scEraserMode],
     [["Ctrl", "+", "Z"], words.undoLastThing],
     [["Ctrl", "+", "Shift", "+", "Z", "/", "Ctrl", "+", "Y"], words.redoWord],
@@ -317,6 +350,10 @@ function shortcutRows(words: Words): [string[], string][] {
     [["Ctrl", "+", "S"], words.save],
     [["?"], words.shortcutsWord],
   ];
+}
+
+function selectedSummary(words: Words, count: number): string {
+  return words.selectedCount.replace("{n}", String(count));
 }
 
 /** Grubość na pasku: liczba i kreska tej grubości, żeby było widać, co się wybiera. */
@@ -408,6 +445,25 @@ export function HandwritingEditor({
   }
   // Pytanie o usunięcie strony.
   const [askingRemove, setAskingRemove] = useState<string | null>(null);
+
+  /*
+    Lasso: zaznaczenie (identyfikatory rzeczy na jednej stronie), obrys w
+    trakcie rysowania i zaznaczenie w locie, gdy się je przeciąga. Schowek
+    leży w pamięci karty i w localStorage - da się wkleić w innej notatce.
+  */
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [lasso, setLasso] = useState<{ pageId: string; points: number[] } | null>(null);
+  const [dragging, setDragging] = useState<{ pageId: string; items: Items; dx: number; dy: number } | null>(null);
+  const draggedIds = useMemo(
+    () => (dragging ? new Set(Object.values(idsOf(dragging.items)).flat()) : null),
+    [dragging?.items], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const clip = useRef<Clip | null>(null);
+  const [clipReady, setClipReady] = useState(false);
+  const pasteSpots = useRef(new PasteSpots());
+  useEffect(() => {
+    setClipReady(parseClip(window.localStorage.getItem(CLIP_KEY)) !== null);
+  }, []);
   // Kreska i kształt, które właśnie powstają - każde na swojej stronie.
   const [draft, setDraft] = useState<{ pageId: string; stroke: Stroke } | null>(null);
   const [draftShape, setDraftShape] = useState<{ pageId: string; shape: Shape } | null>(null);
@@ -932,6 +988,12 @@ export function HandwritingEditor({
     if (selectedImage && !list.some((entry) => (entry.images ?? []).some((image) => image.id === selectedImage))) {
       setSelectedImage(null);
     }
+    // Zaznaczenie lassem po cofnięciu zostaje tylko z tym, co nadal leży na stronie.
+    if (selection) {
+      const page = list.find((entry) => entry.id === selection.pageId);
+      const left = page ? { ...idsOf(pickedItems(page, selection)), pageId: page.id } : null;
+      setSelection(left && pickedCount(left) > 0 ? left : null);
+    }
   }
 
   function undo() {
@@ -1360,6 +1422,165 @@ export function HandwritingEditor({
     }
   }
 
+  // --- Lasso i schowek ---
+
+  /** Obrys zaznaczenia na jego stronie (null, gdy nic z niego nie zostało). */
+  function selectionBox(current: Selection | null): Box | null {
+    if (!current) return null;
+    const page = pagesRef.current.find((entry) => entry.id === current.pageId);
+    return page ? itemsOutline(pickedItems(page, current)) : null;
+  }
+
+  function lassoPointerDown(pointer: number, page: Page, index: number, point: Point) {
+    const local = onPage(index, point);
+    const box = selection?.pageId === page.id ? selectionBox(selection) : null;
+    const pad = HANDLE_REACH_PX / zoom;
+    if (
+      box &&
+      local.x >= box.left - pad &&
+      local.x <= box.right + pad &&
+      local.y >= box.top - pad &&
+      local.y <= box.bottom + pad
+    ) {
+      // Chwyt w zaznaczeniu: przeciąganie, nie nowy obrys.
+      const items = pickedItems(page, selection!);
+      gesture.current = { kind: "drag", pointer, pageId: page.id, start: local, items, dx: 0, dy: 0 };
+      setDragging({ pageId: page.id, items, dx: 0, dy: 0 });
+      return;
+    }
+    setSelection(null);
+    gesture.current = { kind: "lasso", pointer, pageId: page.id, points: [local.x, local.y] };
+    setLasso({ pageId: page.id, points: [local.x, local.y] });
+  }
+
+  function lassoPointerMove(current: Extract<Gesture, { kind: "lasso" | "drag" }>, point: Point) {
+    const index = pageIndexOf(current.pageId);
+    if (index < 0) return;
+    const local = onPage(index, point);
+    if (current.kind === "lasso") {
+      const n = current.points.length;
+      if (Math.hypot(local.x - current.points[n - 2], local.y - current.points[n - 1]) * zoom < 3) return;
+      current.points = [...current.points, local.x, local.y];
+      setLasso({ pageId: current.pageId, points: current.points });
+      return;
+    }
+    current.dx = local.x - current.start.x;
+    current.dy = local.y - current.start.y;
+    setDragging({ pageId: current.pageId, items: current.items, dx: current.dx, dy: current.dy });
+  }
+
+  function lassoPointerUp(current: Extract<Gesture, { kind: "lasso" | "drag" }>) {
+    const index = pageIndexOf(current.pageId);
+    if (current.kind === "lasso") {
+      setLasso(null);
+      const page = pagesRef.current[index];
+      if (!page) return;
+      const picked = pickInLasso(page, current.points);
+      setSelection(pickedCount(picked) > 0 ? { ...picked, pageId: page.id } : null);
+      return;
+    }
+    setDragging(null);
+    if (index < 0 || (Math.abs(current.dx) < 0.5 && Math.abs(current.dy) < 0.5)) return;
+    // Upuszczenie: strona pod środkiem zaznaczenia, dosunięte do kartki (jak w aplikacji).
+    const moved = translateItems(current.items, current.dx, current.dy);
+    const box = itemsOutline(moved);
+    if (!box) return;
+    const list = pagesRef.current;
+    const sheets = list.map((entry) => ({ width: pageWidth(entry), height: pageHeight(entry) }));
+    const place = landing(box, index, sheets, PAGE_GAP);
+    const placed = translateItems(moved, place.dx, place.dy);
+    const target = list[place.page];
+    const source = current.pageId;
+    edit((pages) => {
+      const sourceIndex = pages.findIndex((entry) => entry.id === source);
+      const targetIndex = pages.findIndex((entry) => entry.id === target.id);
+      if (sourceIndex < 0 || targetIndex < 0) return pages;
+      const ids = idsOf(current.items);
+      const next = pages.map((entry, at) => {
+        if (at === sourceIndex && at === targetIndex) return replaceItems(entry, placed);
+        if (at === sourceIndex) return withoutPicked(entry, ids);
+        if (at === targetIndex) return withItems(entry, placed);
+        return entry;
+      });
+      return grownPages(next, targetIndex, initial.pageMode);
+    });
+    setSelection({ ...idsOf(placed), pageId: target.id });
+  }
+
+  function copySelection(): boolean {
+    if (!selection) return false;
+    const page = pagesRef.current.find((entry) => entry.id === selection.pageId);
+    if (!page) return false;
+    const made = makeClip(pickedItems(page, selection), saved.noteId ?? null);
+    if (!made) return false;
+    clip.current = made;
+    pasteSpots.current.reset();
+    try {
+      const text = JSON.stringify(made);
+      if (text.length <= CLIP_STORE_LIMIT) window.localStorage.setItem(CLIP_KEY, text);
+      else window.localStorage.removeItem(CLIP_KEY);
+    } catch {
+      // Pełny localStorage - schowek zostaje w pamięci tej karty.
+    }
+    setClipReady(true);
+    return true;
+  }
+
+  function deleteSelection() {
+    if (!selection) return;
+    const current = selection;
+    edit((list) => list.map((entry) => (entry.id === current.pageId ? withoutPicked(entry, current) : entry)));
+    setSelection(null);
+  }
+
+  function cutSelection() {
+    if (copySelection()) deleteSelection();
+  }
+
+  /** Wkleja schowek na środek widocznej części bieżącej strony. */
+  function paste(): boolean {
+    const stored = clip.current ?? parseClip(window.localStorage.getItem(CLIP_KEY));
+    if (!stored) return false;
+    const items = clipFor(stored, saved.noteId ?? null);
+    const index = pageNow();
+    const page = pagesRef.current[index];
+    if (!page) return false;
+    const size = frameSizeRef.current;
+    const middle = onPageClamped(index, { x: size.width / 2, y: size.height / 2 });
+    const step = pasteSpots.current.next(page.id, middle.x, middle.y);
+    const fresh = freshIds(items, () => newId("w"));
+    const box = itemsOutline(fresh);
+    if (!box) return false;
+    const sheet = { width: pageWidth(page), height: pageHeight(page) };
+    const offset = pasteOffset(box, middle.x + step, middle.y + step, sheet);
+    const placed = translateItems(fresh, offset.dx, offset.dy);
+    addToPage(page.id, (current) => withItems(current, placed));
+    chooseTool("lasso");
+    setSelection({ ...idsOf(placed), pageId: page.id });
+    return true;
+  }
+
+  function selectAll() {
+    const page = pagesRef.current[pageNow()];
+    if (!page) return;
+    const picked = pickAll(page);
+    chooseTool("lasso");
+    setSelection(pickedCount(picked) > 0 ? { ...picked, pageId: page.id } : null);
+  }
+
+  /** Strzałki przesuwają zaznaczenie o punkt (z Shiftem o 10). */
+  function nudgeSelection(dx: number, dy: number) {
+    if (!selection) return;
+    const current = selection;
+    edit((list) =>
+      list.map((entry) =>
+        entry.id === current.pageId
+          ? replaceItems(entry, translateItems(pickedItems(entry, current), dx, dy))
+          : entry,
+      ),
+    );
+  }
+
   // --- Pisanie ---
 
   function pointerKind(event: React.PointerEvent): string {
@@ -1459,6 +1680,8 @@ export function HandwritingEditor({
     const was = gesture.current;
     if (was?.kind === "draw") setDraft(null);
     if (was?.kind === "shape" && was.drag.what === "draw") setDraftShape(null);
+    if (was?.kind === "lasso") setLasso(null);
+    if (was?.kind === "drag") setDragging(null);
     if (was?.kind === "erase" || was?.kind === "image" || (was?.kind === "shape" && was.drag.what !== "draw")) {
       finishEdit();
     }
@@ -1523,6 +1746,10 @@ export function HandwritingEditor({
     }
     if (tool === "select") {
       selectPointerDown(event.pointerId, page, index, point);
+      return;
+    }
+    if (tool === "lasso") {
+      lassoPointerDown(event.pointerId, page, index, point);
       return;
     }
     if (tool === "eraser") {
@@ -1603,6 +1830,10 @@ export function HandwritingEditor({
       imagePointerMove(current, point);
       return;
     }
+    if (current.kind === "lasso" || current.kind === "drag") {
+      lassoPointerMove(current, point);
+      return;
+    }
     if (current.kind === "draw") {
       // Rysik i mysz zgłaszają więcej punktów niż klatek - bierzemy wszystkie,
       // żeby szybko pisana litera nie robiła się kanciasta.
@@ -1644,6 +1875,10 @@ export function HandwritingEditor({
       finishEdit();
       return;
     }
+    if (current.kind === "lasso" || current.kind === "drag") {
+      lassoPointerUp(current);
+      return;
+    }
     if (current.kind === "shape") {
       shapePointerUp(current);
       return;
@@ -1659,6 +1894,7 @@ export function HandwritingEditor({
 
   /** Narzędzia pod literami - te same w spisie skrótów. Litery pióra wybierają też jego rodzaj. */
   const TOOL_KEYS: Record<string, Tool> = {
+    l: "lasso",
     m: "highlighter",
     e: "eraser",
     s: "shapes",
@@ -1672,6 +1908,7 @@ export function HandwritingEditor({
     // Kształt zostaje wzięty tylko przy narzędziu, które umie go ruszyć.
     if (next !== "shapes") setSelectedShape(null);
     if (next !== "select") setSelectedImage(null);
+    if (next !== "lasso") setSelection(null);
   }
 
   function choosePen(kind: PenKind) {
@@ -1706,9 +1943,10 @@ export function HandwritingEditor({
         return;
       }
       if (!active) return;
-      if (selectedShape || selectedImage) {
+      if (selectedShape || selectedImage || selection) {
         setSelectedShape(null);
         setSelectedImage(null);
+        setSelection(null);
         return;
       }
       if (fullscreenRef.current) leaveFullscreen();
@@ -1729,7 +1967,18 @@ export function HandwritingEditor({
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (event.altKey) return;
-      if (key === "z" && !event.shiftKey) {
+      if (key === "c" || key === "x") {
+        if (!selection) return;
+        event.preventDefault();
+        if (key === "c") copySelection();
+        else cutSelection();
+      } else if (key === "v") {
+        // Bez schowka kartki Ctrl+V zostaje przeglądarce.
+        if (paste()) event.preventDefault();
+      } else if (key === "a") {
+        event.preventDefault();
+        selectAll();
+      } else if (key === "z" && !event.shiftKey) {
         event.preventDefault();
         undo();
       } else if ((key === "z" && event.shiftKey) || key === "y") {
@@ -1750,13 +1999,25 @@ export function HandwritingEditor({
     if (event.altKey) return;
 
     if (key === "delete" || key === "backspace") {
-      if (selectedShape) {
+      if (selection) {
+        event.preventDefault();
+        deleteSelection();
+      } else if (selectedShape) {
         event.preventDefault();
         removeShape(selectedShape);
       } else if (selectedImage) {
         event.preventDefault();
         removeImage(selectedImage);
       }
+      return;
+    }
+    if (selection && key.startsWith("arrow")) {
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      nudgeSelection(
+        key === "arrowleft" ? -step : key === "arrowright" ? step : 0,
+        key === "arrowup" ? -step : key === "arrowdown" ? step : 0,
+      );
       return;
     }
     if (key === "pagedown" || key === "pageup") {
@@ -1873,7 +2134,9 @@ export function HandwritingEditor({
         ? "none"
         : tool === "select"
           ? "default"
-          : "crosshair";
+          : dragging
+            ? "grabbing"
+            : "crosshair";
 
   const titleField = (
     <input
@@ -1962,6 +2225,7 @@ export function HandwritingEditor({
             ["pen", words.toolMarker, "stylus", "P"],
             ["highlighter", words.toolHighlighter, "ink_highlighter", "M"],
             ["eraser", words.toolEraser, "ink_eraser", "E"],
+            ["lasso", words.toolLasso, "lasso_select", "L"],
             ["shapes", words.toolShapes, "shapes", "S"],
             ["select", words.toolPointer, "arrow_selector_tool", "V"],
             ["hand", words.toolHand, "pan_tool", "H"],
@@ -2282,6 +2546,54 @@ export function HandwritingEditor({
           </>
         ) : null}
 
+        {tool === "lasso" ? (
+          <>
+            <button
+              type="button"
+              className="compact"
+              disabled={!selection}
+              onClick={cutSelection}
+              title={`${words.cutWord} (Ctrl+X)`}
+            >
+              <Icon name="content_cut" size={18} />
+              {words.cutWord}
+            </button>
+            <button
+              type="button"
+              className="compact"
+              disabled={!selection}
+              onClick={() => copySelection()}
+              title={`${words.copyWord} (Ctrl+C)`}
+            >
+              <Icon name="content_copy" size={18} />
+              {words.copyWord}
+            </button>
+            <button
+              type="button"
+              className="compact"
+              disabled={!clipReady}
+              onClick={() => paste()}
+              title={`${words.pasteWord} (Ctrl+V)`}
+            >
+              <Icon name="content_paste" size={18} />
+              {words.pasteWord}
+            </button>
+            <button
+              type="button"
+              className="compact danger"
+              disabled={!selection}
+              onClick={deleteSelection}
+              title={`${words.deleteWord} (Delete)`}
+            >
+              <Icon name="delete" size={18} />
+              {words.deleteWord}
+            </button>
+            <span className="small hw-context-label">
+              {selection ? selectedSummary(words, pickedCount(selection)) : words.lassoHint}
+            </span>
+          </>
+        ) : null}
+
         {tool === "select" ? (
           <span className="small hw-context-label">{words.toolPointer}</span>
         ) : null}
@@ -2431,7 +2743,12 @@ export function HandwritingEditor({
                   className="hw-page"
                   style={{ left: placed.left, top: placed.top, width, height }}
                 >
-                  <SheetPage page={page} noteBackground={background} imageUrl={imageUrl} />
+                  <SheetPage
+                    page={page}
+                    noteBackground={background}
+                    imageUrl={imageUrl}
+                    hidden={dragging?.pageId === page.id ? draggedIds : null}
+                  />
                   <svg
                     className="hw-overlay"
                     viewBox={`0 0 ${width} ${height}`}
@@ -2439,6 +2756,31 @@ export function HandwritingEditor({
                     height={height}
                     aria-hidden="true"
                   >
+                    {lasso?.pageId === page.id && lasso.points.length >= 4 ? (
+                      <path
+                        d={`M ${lasso.points[0]} ${lasso.points[1]}${lasso.points
+                          .slice(2)
+                          .map((value, at) => (at % 2 === 0 ? ` L ${value}` : ` ${value}`))
+                          .join("")} Z`}
+                        className="hw-lasso"
+                      />
+                    ) : null}
+                    {selection?.pageId === page.id && !dragging
+                      ? (() => {
+                          const box = itemsOutline(pickedItems(page, selection));
+                          if (!box) return null;
+                          const pad = 6 / zoom;
+                          return (
+                            <rect
+                              x={box.left - pad}
+                              y={box.top - pad}
+                              width={box.right - box.left + 2 * pad}
+                              height={box.bottom - box.top + 2 * pad}
+                              className="hw-frame-line hw-selection"
+                            />
+                          );
+                        })()
+                      : null}
                     {pageShape ? <ShapeMark shape={pageShape} /> : null}
                     {pageDraft ? <StrokeMark stroke={pageDraft} /> : null}
                     {shapeOverlay ? (
@@ -2495,6 +2837,43 @@ export function HandwritingEditor({
                 </div>
               );
             })}
+            {dragging
+              ? (() => {
+                  const index = pages.findIndex((entry) => entry.id === dragging.pageId);
+                  const placed = layout.pages[index];
+                  if (!placed) return null;
+                  const box = itemsOutline(dragging.items);
+                  const pad = 6 / zoom;
+                  return (
+                    <svg
+                      className="hw-drag"
+                      width={layout.width}
+                      height={layout.height}
+                      viewBox={`0 0 ${layout.width} ${layout.height}`}
+                      aria-hidden="true"
+                    >
+                      <g transform={`translate(${placed.left + dragging.dx} ${placed.top + dragging.dy})`}>
+                        <ItemMarks
+                          images={dragging.items.images}
+                          shapes={dragging.items.shapes}
+                          strokes={dragging.items.strokes}
+                          texts={dragging.items.texts}
+                          imageUrl={imageUrl}
+                        />
+                        {box ? (
+                          <rect
+                            x={box.left - pad}
+                            y={box.top - pad}
+                            width={box.right - box.left + 2 * pad}
+                            height={box.bottom - box.top + 2 * pad}
+                            className="hw-frame-line hw-selection"
+                          />
+                        ) : null}
+                      </g>
+                    </svg>
+                  );
+                })()
+              : null}
           </div>
         ) : null}
 

@@ -456,6 +456,15 @@ export type Words = {
   addPageHint: string;
   scPens: string;
   scEraserMode: string;
+  toolLasso: string;
+  lassoHint: string;
+  selectedCount: string;
+  cutWord: string;
+  pasteWord: string;
+  deleteWord: string;
+  scClipboard: string;
+  scSelectAll: string;
+  scNudge: string;
   keyWheel: string;
   keySpace: string;
   keyMiddleButton: string;
@@ -1687,11 +1696,20 @@ const pl: Words = {
   addPageHint: "Dołóż pustą stronę na końcu",
   scPens: "Pisak: pióro, cienkopis, ołówek, linia przerywana",
   scEraserMode: "Gumka: przełącz wycieranie kawałka / całych kresek",
+  toolLasso: "Lasso – obrysuj, żeby zaznaczyć",
+  lassoHint: "Obrysuj fragment. Zaznaczenie przeciągniesz, a stąd wytniesz, skopiujesz, wkleisz albo usuniesz.",
+  selectedCount: "Zaznaczono: {n}. Przeciągnij, żeby przesunąć (także na inną stronę).",
+  cutWord: "Wytnij",
+  pasteWord: "Wklej",
+  deleteWord: "Usuń",
+  scClipboard: "Kopiuj / wytnij / wklej zaznaczenie",
+  scSelectAll: "Zaznacz wszystko na stronie",
+  scNudge: "Przesuń zaznaczenie o punkt (z Shiftem o 10)",
   keyWheel: "kółko",
   keySpace: "Spacja",
   keyMiddleButton: "środkowy przycisk",
   shortcutsWord: "Skróty klawiszowe",
-  scTools: "Zakreślacz (marker), gumka, kształty, wskaźnik, rączka",
+  scTools: "Zakreślacz (marker), gumka, lasso, kształty, wskaźnik, rączka",
   scSize: "Cieńsza / grubsza kreska",
   scDelete: "Usuń zaznaczony kształt albo zdjęcie",
   scEscape: "Odznacz, a potem wyjdź z pełnego ekranu",
@@ -3109,11 +3127,20 @@ const en: Words = {
   addPageHint: "Add a blank page at the end",
   scPens: "Pen: fountain pen, fineliner, pencil, dashed line",
   scEraserMode: "Eraser: switch between rubbing out and whole strokes",
+  toolLasso: "Lasso – draw around to select",
+  lassoHint: "Draw around an area. Drag the selection, or cut, copy, paste or delete it from here.",
+  selectedCount: "Selected: {n}. Drag to move it (onto another page too).",
+  cutWord: "Cut",
+  pasteWord: "Paste",
+  deleteWord: "Delete",
+  scClipboard: "Copy / cut / paste the selection",
+  scSelectAll: "Select everything on the page",
+  scNudge: "Nudge the selection by a point (10 with Shift)",
   keyWheel: "wheel",
   keySpace: "Space",
   keyMiddleButton: "middle button",
   shortcutsWord: "Keyboard shortcuts",
-  scTools: "Highlighter (marker), eraser, shapes, pointer, hand",
+  scTools: "Highlighter (marker), eraser, lasso, shapes, pointer, hand",
   scSize: "Thinner / thicker line",
   scDelete: "Delete the selected shape or photo",
   scEscape: "Deselect, then leave full screen",

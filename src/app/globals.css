@@ -3037,6 +3037,28 @@ code,
   vector-effect: non-scaling-stroke;
 }
 
+/* Lasso w trakcie obrysowywania i ramka zaznaczenia. */
+.hw-lasso {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.hw-selection {
+  fill: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* Zaznaczenie w locie leci nad wszystkimi kartkami - nie ucina go brzeg strony. */
+.hw-drag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
 /* Kółko gumki stoi w pikselach ramki, nad kartkami - nie przerysowuje stron. */
 .hw-eraser-ring {
   position: absolute;
