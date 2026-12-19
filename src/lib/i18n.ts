@@ -432,6 +432,14 @@ export type Words = {
   nextPage: string;
   pageGrowsHint: string;
   pageAddsHint: string;
+  toolHand: string;
+  fingerPans: string;
+  fingerDraws: string;
+  fullscreenOn: string;
+  fullscreenOff: string;
+  zoomActualSize: string;
+  zoomFitWidth: string;
+  deskHint: string;
   handwritingCanvas: string;
 
 
@@ -1626,6 +1634,15 @@ const pl: Words = {
   nextPage: "Następna strona",
   pageGrowsHint: "strona rośnie, kiedy piszesz przy dolnej krawędzi",
   pageAddsHint: "nowa strona dochodzi, kiedy piszesz przy dolnej krawędzi",
+  toolHand: "Przesuwanie kartki (albo trzymaj spację)",
+  fingerPans: "Palec przesuwa kartkę - stuknij, żeby palec pisał",
+  fingerDraws: "Palec pisze - stuknij, żeby palec przesuwał kartkę",
+  fullscreenOn: "Pełny ekran",
+  fullscreenOff: "Zamknij pełny ekran",
+  zoomActualSize: "Rozmiar rzeczywisty (100%)",
+  zoomFitWidth: "Dopasuj do szerokości",
+  deskHint:
+    "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę.",
   handwritingCanvas: "Edytor odręczny",
 
   nodeGraphite: "Grafit",
@@ -3011,6 +3028,14 @@ const en: Words = {
   nextPage: "Next page",
   pageGrowsHint: "the page grows as you write near the bottom",
   pageAddsHint: "a new page is added as you write near the bottom",
+  toolHand: "Move the sheet (or hold Space)",
+  fingerPans: "Finger moves the sheet - tap to write with your finger",
+  fingerDraws: "Finger writes - tap to move the sheet with your finger",
+  fullscreenOn: "Full screen",
+  fullscreenOff: "Exit full screen",
+  zoomActualSize: "Actual size (100%)",
+  zoomFitWidth: "Fit to width",
+  deskHint: "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet.",
   handwritingCanvas: "Handwriting editor",
 
   nodeGraphite: "Graphite",

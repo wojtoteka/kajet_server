@@ -2955,6 +2955,248 @@ code,
 }
 
 /*
+  Edytor notatki odręcznej: pulpit z kartkami jak tablica (Canva, Whiteboard).
+
+  Ramka (.hw-frame) nie przewija się sama - kadr trzyma edytor i przesuwa
+  warstwę z kartkami (.hw-world) jednym transformem. Dzięki temu przybliżanie
+  i przesuwanie nie układa strony od nowa, a kartki zostają ostre (bez
+  will-change, które zamroziłoby je w bitmapie).
+
+  Bez pełnego ekranu ramka zajmuje prawie całe okno, ale zostawia nad sobą
+  pasek narzędzi, a pod sobą przycisk zapisu. Na pełnym ekranie edytor
+  przykrywa stronę: tytuł i zapis w górnym pasku, pod nim narzędzia, reszta
+  to pulpit.
+*/
+.hw-editor {
+  padding: 22px 24px;
+}
+
+.hw-editor:focus {
+  outline: none;
+}
+
+.hw-frame {
+  position: relative;
+  height: calc(100vh - 210px);
+  height: calc(100dvh - 210px);
+  min-height: 380px;
+  margin: 10px 0 14px;
+  overflow: hidden;
+  background: var(--desk);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: contain;
+}
+
+.hw-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.hw-page {
+  position: absolute;
+  box-shadow:
+    0 0 0 var(--hairline) var(--rule),
+    0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.hw-sheet,
+.hw-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  overflow: hidden;
+}
+
+.hw-overlay {
+  pointer-events: none;
+}
+
+.hw-frame-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.hw-frame-line.solid {
+  stroke-dasharray: none;
+}
+
+.hw-handle {
+  fill: var(--sheet);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Kółko gumki stoi w pikselach ramki, nad kartkami - nie przerysowuje stron. */
+.hw-eraser-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* Pływające paski w rogach pulpitu: strony po lewej, przybliżenie po prawej. */
+.hw-dock {
+  position: absolute;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--sheet);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+/* Bez pełnego ekranu dół ramki bywa pod krawędzią okna - paski stoją u góry. */
+.hw-editor:not(.hw-fullscreen) .hw-dock {
+  top: 12px;
+  bottom: auto;
+}
+
+.hw-dock-pages {
+  left: 12px;
+}
+
+.hw-dock-zoom {
+  right: 12px;
+}
+
+.hw-dock-label {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+span.hw-dock-label {
+  padding-inline: 4px;
+}
+
+.hw-short {
+  display: none;
+}
+
+.hw-inline-field {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-color-input {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.hw-hint {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.hw-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--desk);
+}
+
+.hw-fullscreen .hw-frame {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+.hw-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hw-topbar-title {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.hw-topbar-title input {
+  min-height: 36px;
+  padding-block: 4px;
+}
+
+@media (max-width: 600px) {
+  .hw-editor {
+    padding: 14px 12px;
+  }
+
+  .hw-frame {
+    height: calc(100dvh - 170px);
+  }
+
+  .hw-hint {
+    display: none;
+  }
+
+  .hw-dock {
+    bottom: 8px;
+  }
+
+  .hw-editor:not(.hw-fullscreen) .hw-dock {
+    top: 8px;
+  }
+
+  /* Na telefonie paski muszą się zmieścić obok siebie: krótki licznik stron,
+     a przybliża się szczypaniem, więc bez przycisków +/−. */
+  .hw-long,
+  .hw-zoom-step {
+    display: none;
+  }
+
+  .hw-short {
+    display: inline;
+  }
+
+  .hw-dock-label {
+    min-width: 0;
+  }
+
+  .hw-dock-pages {
+    left: 8px;
+  }
+
+  .hw-dock-zoom {
+    right: 8px;
+  }
+}
+
+/*
   Stopka.
 
   Trzy rzeczy w rzÄ™dzie: znak, dokumenty, rok. Bez kreski nad sobÄ… - od
