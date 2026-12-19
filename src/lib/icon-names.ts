@@ -148,6 +148,7 @@ export const ICON_NAMES = [
   "subdirectory_arrow_right",
   "table_chart",
   "text_decrease",
+  "text_fields",
   "text_format",
   "text_increase",
   "theater_comedy",

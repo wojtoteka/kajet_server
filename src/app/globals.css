@@ -3050,6 +3050,27 @@ code,
   fill: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
+/* Pole do pisania na edytowanym polu tekstowym - wygląda jak samo pole. */
+.hw-text-edit {
+  display: block;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  box-shadow: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+}
+
+.hw-text-edit:focus,
+.hw-text-edit:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* Zaznaczenie w locie leci nad wszystkimi kartkami - nie ucina go brzeg strony. */
 .hw-drag {
   position: absolute;

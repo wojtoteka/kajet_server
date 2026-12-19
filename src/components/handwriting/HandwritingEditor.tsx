@@ -32,6 +32,7 @@ import {
   type NoteDocument,
   type Page,
   type Stroke,
+  type TextBox,
 } from "@/lib/document";
 import {
   dragShapeHandle,
@@ -90,7 +91,13 @@ import {
   type DeskLayout,
   type View,
 } from "@/lib/handwriting/view";
-import { ItemMarks, ShapeMark, SheetPage, StrokeMark } from "@/components/handwriting/SheetPage";
+import {
+  ItemMarks,
+  ShapeMark,
+  SheetPage,
+  StrokeMark,
+  textBoxStyle,
+} from "@/components/handwriting/SheetPage";
 import {
   CLIP_KEY,
   CLIP_STORE_LIMIT,
@@ -168,7 +175,7 @@ function inkPiece(document: Json): InkPiece | null {
 type Action = (previous: ActionResult, data: FormData) => Promise<ActionResult>;
 
 /** „select" nie rysuje - służy do przesuwania wstawionych zdjęć. „hand" przesuwa pulpit. */
-type Tool = "pen" | "highlighter" | "eraser" | "lasso" | "select" | "shapes" | "hand";
+type Tool = "pen" | "highlighter" | "eraser" | "lasso" | "text" | "select" | "shapes" | "hand";
 
 type Point = { x: number; y: number };
 
@@ -219,6 +226,8 @@ type Gesture =
   | { kind: "erase"; pointer: number; pageId: string }
   /** Obrysowywanie lassem - punkty w układzie strony. */
   | { kind: "lasso"; pointer: number; pageId: string; points: number[] }
+  /** Pole tekstowe: przesuwanie albo rozciąganie (w trakcie edycji pola). */
+  | { kind: "text"; pointer: number; pageId: string; id: string; what: "move" | "resize"; start: Point; base: TextBox; moved: boolean }
   /** Przeciąganie zaznaczenia: rzeczy sprzed gestu i przesunięcie od jego początku. */
   | { kind: "drag"; pointer: number; pageId: string; start: Point; items: Items; dx: number; dy: number }
   | { kind: "shape"; pointer: number; pageId: string; drag: ShapeDrag }
@@ -335,7 +344,7 @@ function typingTarget(target: EventTarget | null): boolean {
 function shortcutRows(words: Words): [string[], string][] {
   return [
     [["P", "F", "O", "D"], words.scPens],
-    [["M", "E", "L", "S", "V", "H"], words.scTools],
+    [["M", "E", "L", "T", "S", "V", "H"], words.scTools],
     [["Ctrl", "+", "C", "/", "X", "/", "V"], words.scClipboard],
     [["Ctrl", "+", "A"], words.scSelectAll],
     [["←", "↑", "→", "↓"], words.scNudge],
@@ -353,6 +362,31 @@ function shortcutRows(words: Words): [string[], string][] {
     [["?"], words.shortcutsWord],
   ];
 }
+
+/** Pole tekstowe z kliknięcia - wymiary jak addTextBox w aplikacji. */
+const TEXT_BOX_WIDTH = 220;
+const TEXT_BOX_HEIGHT = 44;
+/** Wielkości pisma w polu: od 10 do 48, jak w aplikacji. */
+const TEXT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48];
+
+type TextStyle = {
+  font: string;
+  fontSize: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  align: string;
+  background: boolean;
+};
+const DEFAULT_TEXT_STYLE: TextStyle = {
+  font: "body",
+  fontSize: 14,
+  bold: false,
+  italic: false,
+  underline: false,
+  align: "left",
+  background: false,
+};
 
 function selectedSummary(words: Words, count: number): string {
   return words.selectedCount.replace("{n}", String(count));
@@ -460,6 +494,17 @@ export function HandwritingEditor({
     () => (dragging ? new Set(Object.values(idsOf(dragging.items)).flat()) : null),
     [dragging?.items], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  /*
+    Pola tekstowe (TextBoxElement z aplikacji). Edytowane pole ma na sobie
+    zwykłe pole do pisania, które siedzi na kartce i skaluje się razem z nią,
+    a kartka chowa wtedy jego statyczny rysunek. Cała edycja jednego pola -
+    pisanie, krój, przesunięcie - to jeden krok historii.
+  */
+  const [activeText, setActiveText] = useState<{ pageId: string; id: string } | null>(null);
+  const activeTextIds = useMemo(() => (activeText ? new Set([activeText.id]) : null), [activeText]);
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
   const clip = useRef<Clip | null>(null);
   const [clipReady, setClipReady] = useState(false);
   const pasteSpots = useRef(new PasteSpots());
@@ -1006,6 +1051,7 @@ export function HandwritingEditor({
 
   function undo() {
     if (gesture.current) return;
+    if (activeText) endTextEdit();
     const change = history.current.takeUndo();
     refreshHistory();
     if (!change) return;
@@ -1016,6 +1062,7 @@ export function HandwritingEditor({
 
   function redo() {
     if (gesture.current) return;
+    if (activeText) endTextEdit();
     const change = history.current.takeRedo();
     refreshHistory();
     if (!change) return;
@@ -1589,6 +1636,202 @@ export function HandwritingEditor({
     );
   }
 
+  // --- Pola tekstowe ---
+
+  function textBoxOf(target: { pageId: string; id: string } | null): TextBox | null {
+    if (!target) return null;
+    const page = pagesRef.current.find((entry) => entry.id === target.pageId);
+    return (page?.texts ?? []).find((box) => box.id === target.id) ?? null;
+  }
+
+  function patchText(target: { pageId: string; id: string }, patch: Partial<TextBox>) {
+    patchPage(target.pageId, (current) => ({
+      ...current,
+      texts: (current.texts ?? []).map((box) => (box.id === target.id ? { ...box, ...patch } : box)),
+    }));
+  }
+
+  function focusText() {
+    requestAnimationFrame(() => {
+      const area = textAreaRef.current;
+      if (!area) return;
+      area.focus({ preventScroll: true });
+      const end = area.value.length;
+      area.setSelectionRange(end, end);
+    });
+  }
+
+  /** Początek edycji pola: od tej chwili zmiany pola zbierają się w jeden krok historii. */
+  function startTextEdit(target: { pageId: string; id: string }) {
+    if (!gestureStart.current) beginEdit();
+    setActiveText(target);
+    const box = textBoxOf(target);
+    if (box) {
+      setTextStyle({
+        font: box.font ?? "body",
+        fontSize: box.fontSize ?? 14,
+        bold: Boolean(box.bold),
+        italic: Boolean(box.italic),
+        underline: Boolean(box.underline),
+        align: box.align ?? "left",
+        background: Boolean(box.background),
+      });
+    }
+    focusText();
+  }
+
+  /** Koniec edycji pola. Puste pole znika - zostawałoby na kartce niewidoczne. */
+  function endTextEdit() {
+    const target = activeText;
+    if (!target) return;
+    const box = textBoxOf(target);
+    if (box && !(box.text ?? "").trim()) {
+      patchPage(target.pageId, (current) => ({
+        ...current,
+        texts: (current.texts ?? []).filter((entry) => entry.id !== target.id),
+      }));
+    }
+    setActiveText(null);
+    finishEdit();
+  }
+
+  function removeActiveText() {
+    const target = activeText;
+    if (!target) return;
+    patchPage(target.pageId, (current) => ({
+      ...current,
+      texts: (current.texts ?? []).filter((entry) => entry.id !== target.id),
+    }));
+    setActiveText(null);
+    finishEdit();
+  }
+
+  function textAt(page: Page, x: number, y: number): TextBox | null {
+    const boxes = page.texts ?? [];
+    for (let i = boxes.length - 1; i >= 0; i -= 1) {
+      const box = boxes[i];
+      if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) return box;
+    }
+    return null;
+  }
+
+  function textPointerDown(pointer: number, page: Page, index: number, point: Point) {
+    const local = onPage(index, point);
+    const reach = HANDLE_REACH_PX / zoom;
+    const active = activeText?.pageId === page.id ? textBoxOf(activeText) : null;
+    if (active && Math.hypot(local.x - (active.x + active.width), local.y - (active.y + active.height)) <= reach) {
+      gesture.current = { kind: "text", pointer, pageId: page.id, id: active.id, what: "resize", start: local, base: active, moved: false };
+      return;
+    }
+    const hit = textAt(page, local.x, local.y);
+    if (hit) {
+      if (!active || active.id !== hit.id) {
+        if (activeText) endTextEdit();
+        startTextEdit({ pageId: page.id, id: hit.id });
+      }
+      gesture.current = { kind: "text", pointer, pageId: page.id, id: hit.id, what: "move", start: local, base: hit, moved: false };
+      return;
+    }
+    if (activeText) {
+      // Klik obok edytowanego pola tylko je zamyka - nowe pole dopiero następnym.
+      endTextEdit();
+      return;
+    }
+    // Nowe pole w miejscu kliknięcia, w całości na kartce (jak addTextBox w aplikacji).
+    const width = Math.min(TEXT_BOX_WIDTH, pageWidth(page));
+    const height = Math.max(TEXT_BOX_HEIGHT, Math.ceil(textStyle.fontSize * 1.3 + 8));
+    const box: TextBox = {
+      id: newId("t"),
+      x: Math.round(Math.min(Math.max(0, local.x), pageWidth(page) - width)),
+      y: Math.round(Math.min(Math.max(0, local.y - height / 2), pageHeight(page) - height)),
+      width,
+      height,
+      text: "",
+      fontSize: textStyle.fontSize,
+      color: inkColorNow(),
+      bold: textStyle.bold,
+      italic: textStyle.italic,
+      underline: textStyle.underline,
+      font: textStyle.font,
+      align: textStyle.align,
+      background: textStyle.background ? withOpacity(inkColorNow(), 0.14) : 0,
+    };
+    beginEdit();
+    patchPage(page.id, (current) => ({ ...current, texts: [...(current.texts ?? []), box] }));
+    setActiveText({ pageId: page.id, id: box.id });
+    focusText();
+  }
+
+  function textPointerMove(current: Extract<Gesture, { kind: "text" }>, point: Point) {
+    const index = pageIndexOf(current.pageId);
+    if (index < 0) return;
+    const local = onPage(index, point);
+    const dx = local.x - current.start.x;
+    const dy = local.y - current.start.y;
+    if (!current.moved && Math.hypot(dx, dy) * zoom < 4) return;
+    current.moved = true;
+    const page = pagesRef.current[index];
+    const target = { pageId: current.pageId, id: current.id };
+    if (current.what === "move") {
+      patchText(target, {
+        x: Math.round(Math.min(Math.max(0, current.base.x + dx), pageWidth(page) - current.base.width)),
+        y: Math.round(Math.min(Math.max(0, current.base.y + dy), pageHeight(page) - current.base.height)),
+      });
+    } else {
+      patchText(target, {
+        width: Math.round(Math.max(40, Math.min(pageWidth(page) - current.base.x, current.base.width + dx))),
+        height: Math.round(Math.max(24, Math.min(pageHeight(page) - current.base.y, current.base.height + dy))),
+      });
+    }
+  }
+
+  function textPointerUp(_current: Extract<Gesture, { kind: "text" }>) {
+    // Po kliknięciu albo przesunięciu pola pisze się dalej w nim.
+    focusText();
+  }
+
+  /** Krój, wielkość, wyróżnienia - dla pola w edycji i dla następnych pól. */
+  function styleText(patch: Partial<TextStyle>) {
+    const next = { ...textStyle, ...patch };
+    setTextStyle(next);
+    if (activeText) {
+      const box = textBoxOf(activeText);
+      const change: Partial<TextBox> = {};
+      if (patch.font !== undefined) change.font = patch.font;
+      if (patch.fontSize !== undefined) change.fontSize = patch.fontSize;
+      if (patch.bold !== undefined) change.bold = patch.bold;
+      if (patch.italic !== undefined) change.italic = patch.italic;
+      if (patch.underline !== undefined) change.underline = patch.underline;
+      if (patch.align !== undefined) change.align = patch.align;
+      if (patch.background !== undefined) {
+        change.background = patch.background ? withOpacity(box?.color ?? inkColorNow(), 0.14) : 0;
+      }
+      patchText(activeText, change);
+      focusText();
+    }
+  }
+
+  function onTextInput(event: React.ChangeEvent<HTMLTextAreaElement>) {
+    if (activeText) patchText(activeText, { text: event.currentTarget.value });
+  }
+
+  /*
+    Pole rośnie razem z tekstem - po pisaniu, ale też po zmianie wielkości
+    albo kroju - i nigdy samo nie maleje (zmniejsza się je rogiem, jak
+    w aplikacji). Pole do pisania siedzi na kartce bez skali, więc jego
+    scrollHeight jest od razu w jednostkach strony.
+  */
+  useLayoutEffect(() => {
+    const area = textAreaRef.current;
+    if (!area || !activeText) return;
+    const page = pagesRef.current.find((entry) => entry.id === activeText.pageId);
+    const box = (page?.texts ?? []).find((entry) => entry.id === activeText.id);
+    if (!box || area.scrollHeight <= box.height + 0.5) return;
+    const height = Math.min(Math.ceil(area.scrollHeight), pageHeight(page) - box.y);
+    if (height > box.height) patchText(activeText, { height });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, activeText]);
+
   // --- Pisanie ---
 
   function pointerKind(event: React.PointerEvent): string {
@@ -1703,10 +1946,12 @@ export function HandwritingEditor({
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    // Kliknięcie w samo pole do pisania należy do niego (kursor, zaznaczanie tekstu).
+    if ((event.target as HTMLElement).closest?.(".hw-text-edit")) return;
     const point = framePoint(event);
     // Skupienie na edytorze: od tej chwili skróty klawiszowe należą do
     // pulpitu, a pole tytułu przestaje łapać klawisze.
-    if (document.activeElement !== rootRef.current) {
+    if (document.activeElement !== rootRef.current && tool !== "text") {
       rootRef.current?.focus({ preventScroll: true });
     }
 
@@ -1758,6 +2003,10 @@ export function HandwritingEditor({
     }
     if (tool === "lasso") {
       lassoPointerDown(event.pointerId, page, index, point);
+      return;
+    }
+    if (tool === "text") {
+      textPointerDown(event.pointerId, page, index, point);
       return;
     }
     if (tool === "eraser") {
@@ -1842,6 +2091,10 @@ export function HandwritingEditor({
       lassoPointerMove(current, point);
       return;
     }
+    if (current.kind === "text") {
+      textPointerMove(current, point);
+      return;
+    }
     if (current.kind === "draw") {
       // Rysik i mysz zgłaszają więcej punktów niż klatek - bierzemy wszystkie,
       // żeby szybko pisana litera nie robiła się kanciasta.
@@ -1887,6 +2140,10 @@ export function HandwritingEditor({
       lassoPointerUp(current);
       return;
     }
+    if (current.kind === "text") {
+      textPointerUp(current);
+      return;
+    }
     if (current.kind === "shape") {
       shapePointerUp(current);
       return;
@@ -1902,6 +2159,7 @@ export function HandwritingEditor({
 
   /** Narzędzia pod literami - te same w spisie skrótów. Litery pióra wybierają też jego rodzaj. */
   const TOOL_KEYS: Record<string, Tool> = {
+    t: "text",
     l: "lasso",
     m: "highlighter",
     e: "eraser",
@@ -1912,6 +2170,7 @@ export function HandwritingEditor({
   const PEN_KEYS: Record<string, PenKind> = { p: "pen", f: "fineliner", o: "pencil", d: "dashed" };
 
   function chooseTool(next: Tool) {
+    if (next !== "text" && activeText) endTextEdit();
     setTool(next);
     // Kształt zostaje wzięty tylko przy narzędziu, które umie go ruszyć.
     if (next !== "shapes") setSelectedShape(null);
@@ -2142,6 +2401,8 @@ export function HandwritingEditor({
         ? "none"
         : tool === "select"
           ? "default"
+          : tool === "text"
+            ? "text"
           : dragging
             ? "grabbing"
             : "crosshair";
@@ -2234,6 +2495,7 @@ export function HandwritingEditor({
             ["highlighter", words.toolHighlighter, "ink_highlighter", "M"],
             ["eraser", words.toolEraser, "ink_eraser", "E"],
             ["lasso", words.toolLasso, "lasso_select", "L"],
+            ["text", words.toolText, "text_fields", "T"],
             ["shapes", words.toolShapes, "shapes", "S"],
             ["select", words.toolPointer, "arrow_selector_tool", "V"],
             ["hand", words.toolHand, "pan_tool", "H"],
@@ -2300,6 +2562,12 @@ export function HandwritingEditor({
               onClick={() => {
                 setColor(entry.color);
                 setActiveSlot(null);
+                if (activeText && entry.id !== "highlighter") {
+                  // Barwa z paska maluje edytowane pole.
+                  patchText(activeText, { color: entry.color === DEFAULT_INK_COLOR && darkTheme ? DARK_INK_COLOR : entry.color });
+                  focusText();
+                  return;
+                }
                 if (entry.id === "highlighter") chooseTool("highlighter");
                 else if (tool === "eraser" || tool === "hand" || tool === "select") chooseTool("pen");
               }}
@@ -2602,6 +2870,106 @@ export function HandwritingEditor({
           </>
         ) : null}
 
+        {tool === "text" ? (
+          <>
+            <select
+              aria-label={words.fontLabel}
+              title={words.fontLabel}
+              value={textStyle.font}
+              onChange={(event) => styleText({ font: event.target.value })}
+              className="hw-select"
+            >
+              <option value="body">{words.fontBody}</option>
+              <option value="heading">{words.fontHeading}</option>
+              <option value="mono">{words.fontMono}</option>
+            </select>
+            <button
+              type="button"
+              className="compact icon-only"
+              title={words.smallerTextWord}
+              aria-label={words.smallerTextWord}
+              onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, -1) })}
+            >
+              <Icon name="text_decrease" />
+            </button>
+            <span className="small hw-dock-label" aria-label={words.textSizeLabel}>
+              {textStyle.fontSize}
+            </span>
+            <button
+              type="button"
+              className="compact icon-only"
+              title={words.largerTextWord}
+              aria-label={words.largerTextWord}
+              onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, 1) })}
+            >
+              <Icon name="text_increase" />
+            </button>
+            <span className="toolbar-sep" />
+            {(
+              [
+                ["bold", words.bold, "format_bold"],
+                ["italic", words.italic, "format_italic"],
+                ["underline", words.underline, "format_underlined"],
+              ] as const
+            ).map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                className={`compact icon-only${textStyle[key] ? " on" : ""}`}
+                title={label}
+                aria-label={label}
+                aria-pressed={textStyle[key]}
+                onClick={() => styleText({ [key]: !textStyle[key] })}
+              >
+                <Icon name={icon} />
+              </button>
+            ))}
+            <span className="toolbar-sep" />
+            {(
+              [
+                ["left", words.alignLeft, "format_align_left"],
+                ["center", words.alignCentre, "format_align_center"],
+                ["right", words.alignRight, "format_align_right"],
+              ] as const
+            ).map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                className={`compact icon-only${textStyle.align === key ? " on" : ""}`}
+                title={label}
+                aria-label={label}
+                aria-pressed={textStyle.align === key}
+                onClick={() => styleText({ align: key })}
+              >
+                <Icon name={icon} />
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`compact icon-only${textStyle.background ? " on" : ""}`}
+              title={words.textBackground}
+              aria-label={words.textBackground}
+              aria-pressed={textStyle.background}
+              onClick={() => styleText({ background: !textStyle.background })}
+            >
+              <Icon name="format_color_fill" filled={textStyle.background} />
+            </button>
+            {activeText ? (
+              <button
+                type="button"
+                className="compact icon-only danger"
+                title={words.removeTextBox}
+                aria-label={words.removeTextBox}
+                onClick={removeActiveText}
+              >
+                <Icon name="delete" />
+              </button>
+            ) : (
+              <span className="small hw-context-label">{words.textHint}</span>
+            )}
+          </>
+        ) : null}
+
         {tool === "select" ? (
           <span className="small hw-context-label">{words.toolPointer}</span>
         ) : null}
@@ -2755,7 +3123,13 @@ export function HandwritingEditor({
                     page={page}
                     noteBackground={background}
                     imageUrl={imageUrl}
-                    hidden={dragging?.pageId === page.id ? draggedIds : null}
+                    hidden={
+                      dragging?.pageId === page.id
+                        ? draggedIds
+                        : activeText?.pageId === page.id
+                          ? activeTextIds
+                          : null
+                    }
                   />
                   <svg
                     className="hw-overlay"
@@ -2786,6 +3160,32 @@ export function HandwritingEditor({
                               height={box.bottom - box.top + 2 * pad}
                               className="hw-frame-line hw-selection"
                             />
+                          );
+                        })()
+                      : null}
+                    {activeText?.pageId === page.id
+                      ? (() => {
+                          const box = (page.texts ?? []).find((entry) => entry.id === activeText.id);
+                          if (!box) return null;
+                          const handle = HANDLE_PX / zoom;
+                          return (
+                            <g>
+                              <rect
+                                x={box.x}
+                                y={box.y}
+                                width={box.width}
+                                height={box.height}
+                                className="hw-frame-line"
+                              />
+                              <rect
+                                x={box.x + box.width - handle}
+                                y={box.y + box.height - handle}
+                                width={handle * 2}
+                                height={handle * 2}
+                                rx={handle / 3}
+                                className="hw-handle"
+                              />
+                            </g>
                           );
                         })()
                       : null}
@@ -2842,6 +3242,39 @@ export function HandwritingEditor({
                       </g>
                     ) : null}
                   </svg>
+                  {activeText?.pageId === page.id
+                    ? (() => {
+                        const box = (page.texts ?? []).find((entry) => entry.id === activeText.id);
+                        if (!box) return null;
+                        return (
+                          <textarea
+                            ref={textAreaRef}
+                            className="hw-text-edit"
+                            aria-label={words.toolText}
+                            value={box.text ?? ""}
+                            onChange={onTextInput}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                // Esc kończy pisanie w polu - pełny ekran zostaje.
+                                event.preventDefault();
+                                event.stopPropagation();
+                                endTextEdit();
+                                rootRef.current?.focus({ preventScroll: true });
+                              }
+                            }}
+                            spellCheck
+                            style={{
+                              ...textBoxStyle(box),
+                              position: "absolute",
+                              left: box.x,
+                              top: box.y,
+                              width: box.width,
+                              height: box.height,
+                            }}
+                          />
+                        );
+                      })()
+                    : null}
                 </div>
               );
             })}

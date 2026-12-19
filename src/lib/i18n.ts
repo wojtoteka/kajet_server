@@ -465,6 +465,10 @@ export type Words = {
   scClipboard: string;
   scSelectAll: string;
   scNudge: string;
+  toolText: string;
+  textHint: string;
+  textBackground: string;
+  removeTextBox: string;
   keyWheel: string;
   keySpace: string;
   keyMiddleButton: string;
@@ -1705,11 +1709,15 @@ const pl: Words = {
   scClipboard: "Kopiuj / wytnij / wklej zaznaczenie",
   scSelectAll: "Zaznacz wszystko na stronie",
   scNudge: "Przesuń zaznaczenie o punkt (z Shiftem o 10)",
+  toolText: "Pole tekstowe – kliknij na kartce",
+  textHint: "Kliknij na kartce, żeby dodać pole, albo w pole, żeby je poprawić. Pole przeciągniesz, a rogiem rozciągniesz.",
+  textBackground: "Tło pola",
+  removeTextBox: "Usuń pole tekstowe",
   keyWheel: "kółko",
   keySpace: "Spacja",
   keyMiddleButton: "środkowy przycisk",
   shortcutsWord: "Skróty klawiszowe",
-  scTools: "Zakreślacz (marker), gumka, lasso, kształty, wskaźnik, rączka",
+  scTools: "Zakreślacz (marker), gumka, lasso, tekst, kształty, wskaźnik, rączka",
   scSize: "Cieńsza / grubsza kreska",
   scDelete: "Usuń zaznaczony kształt albo zdjęcie",
   scEscape: "Odznacz, a potem wyjdź z pełnego ekranu",
@@ -3136,11 +3144,15 @@ const en: Words = {
   scClipboard: "Copy / cut / paste the selection",
   scSelectAll: "Select everything on the page",
   scNudge: "Nudge the selection by a point (10 with Shift)",
+  toolText: "Text box – click on the sheet",
+  textHint: "Click on the sheet to add a box, or in a box to edit it. Drag a box to move it, its corner to resize.",
+  textBackground: "Box background",
+  removeTextBox: "Delete the text box",
   keyWheel: "wheel",
   keySpace: "Space",
   keyMiddleButton: "middle button",
   shortcutsWord: "Keyboard shortcuts",
-  scTools: "Highlighter (marker), eraser, lasso, shapes, pointer, hand",
+  scTools: "Highlighter (marker), eraser, lasso, text, shapes, pointer, hand",
   scSize: "Thinner / thicker line",
   scDelete: "Delete the selected shape or photo",
   scEscape: "Deselect, then leave full screen",
