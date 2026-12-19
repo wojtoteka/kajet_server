@@ -13,7 +13,6 @@ import {
   useState,
 } from "react";
 import {
-  appendStrokePoint,
   beginStroke,
   DARK_INK_COLOR,
   DEFAULT_INK_COLOR,
@@ -27,6 +26,8 @@ import {
   displayInkColor,
   eraseStrokeFragment,
   hexFromArgb,
+  packStrokePoint,
+  strokePath,
   strokeHitsCircle,
   type Image,
   type NoteDocument,
@@ -130,7 +131,9 @@ import {
   PEN_PREFS_KEY,
   PEN_WIDTHS,
   parsePenPrefs,
+  pressureOutlinePath,
   stepIn,
+  strokeLook,
   type PenKind,
   type PenPrefs,
 } from "@/lib/handwriting/ink";
@@ -361,6 +364,50 @@ function shortcutRows(words: Words): [string[], string][] {
     [["Ctrl", "+", "S"], words.save],
     [["?"], words.shortcutsWord],
   ];
+}
+
+/** Ścieżka kreski w trakcie pisania - ta sama, co narysuje potem kartka. */
+function draftPathOf(stroke: Stroke): string {
+  const look = strokeLook(stroke);
+  return look.pressure ? pressureOutlinePath(stroke.points ?? [], look.width) : strokePath(stroke);
+}
+
+/**
+ * Kreska w trakcie pisania. Atrybut „d" ustawia edytor sam, raz na klatkę -
+ * React go nie dotyka, więc przerysowanie edytora w trakcie pisania niczego
+ * nie cofa.
+ */
+function DraftMark({
+  stroke,
+  pathRef,
+}: {
+  stroke: Stroke;
+  pathRef: React.MutableRefObject<SVGPathElement | null>;
+}) {
+  const look = strokeLook(stroke);
+  const attach = useCallback(
+    (element: SVGPathElement | null) => {
+      pathRef.current = element;
+      if (element) element.setAttribute("d", draftPathOf(stroke));
+    },
+    [stroke, pathRef],
+  );
+  if (look.pressure) {
+    return <path ref={attach} fill={displayInkColor(stroke.color)} stroke="none" />;
+  }
+  return (
+    <path
+      ref={attach}
+      fill="none"
+      stroke={displayInkColor(stroke.color)}
+      strokeWidth={look.width}
+      strokeOpacity={look.opacity}
+      strokeDasharray={look.dash}
+      strokeLinecap={look.cap}
+      strokeLinejoin="round"
+      className={look.highlighter ? "stroke-highlighter" : undefined}
+    />
+  );
 }
 
 /** Pole tekstowe z kliknięcia - wymiary jak addTextBox w aplikacji. */
@@ -1080,9 +1127,20 @@ export function HandwritingEditor({
 
   // --- Współrzędne ---
 
-  function framePoint(event: { clientX: number; clientY: number }): Point {
-    const box = frameRef.current?.getBoundingClientRect();
-    return { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
+  /**
+   * Położenie ramki na ekranie. Pytanie przeglądarki o nie wymusza przeliczenie
+   * układu, więc przy jednym zdarzeniu wskaźnika (z kilkunastoma punktami
+   * rysika) pytamy raz.
+   */
+  const frameBox = useRef<{ at: number; left: number; top: number }>({ at: -1, left: 0, top: 0 });
+
+  function framePoint(event: { clientX: number; clientY: number; timeStamp?: number }, fresh = false): Point {
+    const stamp = event.timeStamp ?? -2;
+    if (fresh || frameBox.current.at !== stamp) {
+      const box = frameRef.current?.getBoundingClientRect();
+      frameBox.current = { at: stamp, left: box?.left ?? 0, top: box?.top ?? 0 };
+    }
+    return { x: event.clientX - frameBox.current.left, y: event.clientY - frameBox.current.top };
   }
 
   /** Punkt ramki na punkt wskazanej strony (także poza nią). */
@@ -1874,6 +1932,48 @@ export function HandwritingEditor({
     });
   }
 
+  /*
+    Kreska w trakcie pisania nie idzie przez stan Reacta. Rysik tabletu
+    graficznego daje 200 i więcej punktów na sekundę - gdyby każdy kopiował
+    całą kreskę i przerysowywał edytor, długie zdanie zaczynałoby się
+    zacinać. Punkty dopisują się w miejscu, a ścieżka na ekranie odświeża
+    się raz na klatkę (requestAnimationFrame) prosto w elemencie <path>.
+    React dostaje kreskę dwa razy: na początku i gotową.
+  */
+  const draftPathRef = useRef<SVGPathElement | null>(null);
+  const draftLive = useRef<Stroke | null>(null);
+  const paintPending = useRef(false);
+
+  function paintDraft() {
+    if (paintPending.current) return;
+    paintPending.current = true;
+    requestAnimationFrame(() => {
+      paintPending.current = false;
+      const stroke = draftLive.current;
+      const element = draftPathRef.current;
+      if (stroke && element) element.setAttribute("d", draftPathOf(stroke));
+    });
+  }
+
+  function beginDraft(pageId: string, stroke: Stroke) {
+    draftLive.current = stroke;
+    setDraft({ pageId, stroke });
+  }
+
+  function dropDraft() {
+    draftLive.current = null;
+    setDraft(null);
+  }
+
+  /** Gotowa kreska z własną kopią punktów - kreska w trakcie pisania dopisywała je w miejscu. */
+  function finishedStroke(stroke: Stroke): Stroke {
+    return { ...stroke, points: (stroke.points ?? []).slice() };
+  }
+
+  function pushPoint(stroke: Stroke, x: number, y: number, elapsed: number, pressure: number) {
+    (stroke.points ??= []).push(...packStrokePoint(x, y, elapsed, pressure));
+  }
+
   /** Jeden punkt pisaka: na kartce dopisuje, za brzegiem kończy kreskę, po powrocie zaczyna nową. */
   function drawTo(current: Extract<Gesture, { kind: "draw" }>, point: Point, pressure: number) {
     const index = pageIndexOf(current.pageId);
@@ -1892,13 +1992,13 @@ export function HandwritingEditor({
         return;
       }
       const entry = current.outside ? edgePoint(raw, current.outside, width, height) : raw;
-      let fresh = startStroke(current.settings, entry.x, entry.y, pressure);
-      if (entry.x !== raw.x || entry.y !== raw.y) fresh = appendStrokePoint(fresh, raw.x, raw.y, 8, pressure);
+      const fresh = startStroke(current.settings, entry.x, entry.y, pressure);
+      if (entry.x !== raw.x || entry.y !== raw.y) pushPoint(fresh, raw.x, raw.y, 8, pressure);
       current.stroke = fresh;
       current.startedAt = performance.now() - (current.outside ? 8 : 0);
       current.outside = null;
       current.last = raw;
-      setDraft({ pageId: current.pageId, stroke: fresh });
+      beginDraft(current.pageId, fresh);
       return;
     }
 
@@ -1906,19 +2006,19 @@ export function HandwritingEditor({
       // Kreska kończy się na brzegu - atrament poza kartką byłby w pliku,
       // ale aplikacja by go nie pokazała.
       const exit = edgePoint(current.last, raw, width, height);
-      const finished = appendStrokePoint(current.stroke, exit.x, exit.y, elapsed, pressure);
+      pushPoint(current.stroke, exit.x, exit.y, elapsed, pressure);
+      const finished = finishedStroke(current.stroke);
       current.stroke = null;
       current.outside = raw;
-      setDraft(null);
+      dropDraft();
       commitStroke(current.pageId, finished);
       return;
     }
 
     if (Math.hypot(raw.x - current.last.x, raw.y - current.last.y) * zoom < MIN_SAMPLE_PX) return;
     current.last = raw;
-    const next = appendStrokePoint(current.stroke, raw.x, raw.y, elapsed, pressure);
-    current.stroke = next;
-    setDraft({ pageId: current.pageId, stroke: next });
+    pushPoint(current.stroke, raw.x, raw.y, elapsed, pressure);
+    paintDraft();
   }
 
   // --- Gesty na pulpicie ---
@@ -1929,7 +2029,7 @@ export function HandwritingEditor({
     const [a, b] = points;
     // Kreska zaczęta pierwszym palcem była początkiem szczypania, nie pismem.
     const was = gesture.current;
-    if (was?.kind === "draw") setDraft(null);
+    if (was?.kind === "draw") dropDraft();
     if (was?.kind === "shape" && was.drag.what === "draw") setDraftShape(null);
     if (was?.kind === "lasso") setLasso(null);
     if (was?.kind === "drag") setDragging(null);
@@ -1981,7 +2081,11 @@ export function HandwritingEditor({
     if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 1) return;
 
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Wskaźnik, którego przeglądarka już nie zna - gest i tak dojdzie do końca.
+    }
 
     if (panWanted) {
       gesture.current = { kind: "pan", pointer: event.pointerId, lastX: point.x, lastY: point.y };
@@ -1992,6 +2096,24 @@ export function HandwritingEditor({
     const index = pageUnder(point);
     const page = pagesRef.current[index];
     if (!page) return;
+
+    /*
+      Tablet graficzny: odwrócony rysik (gumka na końcu, przycisk 5) albo
+      przycisk na boku rysika wycierają, cokolwiek jest wybrane na pasku -
+      jak w programach do pisania odręcznego. Po oderwaniu wraca narzędzie.
+    */
+    const penEraser =
+      event.pointerType === "pen" &&
+      (event.button === 5 || event.button === 2 || (event.buttons & (32 | 2)) !== 0);
+    if (penEraser) {
+      if (activeText) endTextEdit();
+      const local = onPage(index, point);
+      beginEdit();
+      gesture.current = { kind: "erase", pointer: event.pointerId, pageId: page.id };
+      showEraserRing(point);
+      applyEraser(page.id, local.x, local.y);
+      return;
+    }
 
     if (tool === "shapes") {
       shapePointerDown(event.pointerId, page, index, point);
@@ -2033,7 +2155,7 @@ export function HandwritingEditor({
       outside: onSheet ? null : raw,
       last: raw,
     };
-    if (stroke) setDraft({ pageId: page.id, stroke });
+    if (stroke) beginDraft(page.id, stroke);
   }
 
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
@@ -2102,9 +2224,11 @@ export function HandwritingEditor({
       const samples =
         typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [];
       const list = samples.length > 0 ? samples : [native];
+      // Punkty jednego zdarzenia liczą się od tego samego położenia ramki.
+      const box = frameBox.current;
       for (const sample of list) {
         const pressure = sample.pressure && sample.pressure > 0 ? sample.pressure : 0.5;
-        drawTo(current, framePoint(sample), pressure);
+        drawTo(current, { x: sample.clientX - box.left, y: sample.clientY - box.top }, pressure);
       }
     }
   }
@@ -2133,6 +2257,7 @@ export function HandwritingEditor({
       return;
     }
     if (current.kind === "erase" || current.kind === "image") {
+      if (current.kind === "erase" && tool !== "eraser") hideEraserRing();
       finishEdit();
       return;
     }
@@ -2149,9 +2274,9 @@ export function HandwritingEditor({
       return;
     }
     if (current.kind === "draw") {
-      setDraft(null);
+      dropDraft();
       if (event.type === "pointercancel" && (current.stroke?.points?.length ?? 0) <= 12) return;
-      if (current.stroke) commitStroke(current.pageId, current.stroke);
+      if (current.stroke) commitStroke(current.pageId, finishedStroke(current.stroke));
     }
   }
 
@@ -3190,7 +3315,7 @@ export function HandwritingEditor({
                         })()
                       : null}
                     {pageShape ? <ShapeMark shape={pageShape} /> : null}
-                    {pageDraft ? <StrokeMark stroke={pageDraft} /> : null}
+                    {pageDraft ? <DraftMark stroke={pageDraft} pathRef={draftPathRef} /> : null}
                     {shapeOverlay ? (
                       <g>
                         <path

@@ -1,4 +1,4 @@
-import type { Stroke } from "../document";
+import { VALUES_PER_POINT, type Stroke } from "../document";
 
 /*
   Wygląd kreski według narzędzia z content.json (InkTool w aplikacji):
@@ -16,6 +16,11 @@ export type StrokeLook = {
   dash?: string;
   cap: "round" | "butt";
   highlighter: boolean;
+  /**
+   * Pióro prowadzone rysikiem: grubość idzie za naciskiem (pressurePen
+   * w aplikacji). Rysuje się wtedy wypełniony obrys, nie kreska stałej grubości.
+   */
+  pressure?: boolean;
 };
 
 /** Ołówek kładzie grafit lżej niż tusz. */
@@ -30,9 +35,104 @@ export function strokeLook(stroke: Stroke): StrokeLook {
       return { width, dash: `${round(width * 3)} ${round(width * 2.4)}`, cap: "butt", highlighter: false };
     case "pencil":
       return { width, opacity: PENCIL_OPACITY, cap: "round", highlighter: false };
-    default:
+    case "fineliner":
+      // Cienkopis to w aplikacji pędzel stałej grubości (marker).
       return { width, cap: "round", highlighter: false };
+    default:
+      // Pióro (pressurePen). Brak pola input to w aplikacji rysik
+      // (InputKind.STYLUS jest domyślny), a nieznane narzędzie rysuje się jak pióro.
+      return { width, cap: "round", highlighter: false, pressure: (stroke.input ?? "stylus") === "stylus" };
   }
+}
+
+/**
+ * Grubość pióra przy danym nacisku: lekki dotyk to cienka linia, mocny -
+ * trochę grubsza niż ustawiona. Przy naciśnięciu 0,73 wychodzi dokładnie
+ * ustawiona grubość.
+ */
+export function pressureWidth(size: number, pressure: number): number {
+  const p = Number.isFinite(pressure) && pressure >= 0 ? Math.min(1, pressure) : 0.5;
+  return size * Math.min(1.2, Math.max(0.3, 0.45 + 0.75 * p));
+}
+
+function fixed(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+/**
+ * Obrys kreski o grubości zależnej od nacisku - do wypełnienia. Krawędzie idą
+ * po obu stronach kreski (prostopadle do kierunku pisania), końce są okrągłe,
+ * a grubość jest wygładzona, żeby drżenie nacisku nie robiło frędzli.
+ */
+export function pressureOutlinePath(points: number[], size: number): string {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const ws: number[] = [];
+  for (let i = 0; i + 3 < points.length + 3 && i + 1 < points.length; i += VALUES_PER_POINT) {
+    const x = points[i];
+    const y = points[i + 1];
+    const w = pressureWidth(size || 2, points[i + 3]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const n = xs.length;
+    if (n > 0 && Math.hypot(x - xs[n - 1], y - ys[n - 1]) < 0.2) {
+      ws[n - 1] = Math.max(ws[n - 1], w);
+      continue;
+    }
+    xs.push(x);
+    ys.push(y);
+    ws.push(w);
+  }
+  const count = xs.length;
+  if (count === 0) return "";
+  // Wygładzenie grubości w obie strony - bez przesunięcia względem pisma.
+  for (let i = 1; i < count; i += 1) ws[i] = ws[i] * 0.6 + ws[i - 1] * 0.4;
+  for (let i = count - 2; i >= 0; i -= 1) ws[i] = ws[i] * 0.6 + ws[i + 1] * 0.4;
+
+  if (count === 1) {
+    const r = ws[0] / 2;
+    return `M ${fixed(xs[0] - r)} ${fixed(ys[0])} a ${fixed(r)} ${fixed(r)} 0 1 0 ${fixed(2 * r)} 0 a ${fixed(r)} ${fixed(r)} 0 1 0 ${fixed(-2 * r)} 0 Z`;
+  }
+
+  const ax: number[] = [];
+  const ay: number[] = [];
+  const bx: number[] = [];
+  const by: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const from = Math.max(0, i - 1);
+    const to = Math.min(count - 1, i + 1);
+    let dx = xs[to] - xs[from];
+    let dy = ys[to] - ys[from];
+    const length = Math.hypot(dx, dy) || 1;
+    dx /= length;
+    dy /= length;
+    const half = ws[i] / 2;
+    ax.push(xs[i] - dy * half);
+    ay.push(ys[i] + dx * half);
+    bx.push(xs[i] + dy * half);
+    by.push(ys[i] - dx * half);
+  }
+
+  const side = (px: number[], py: number[], order: number[]) => {
+    let path = "";
+    for (let k = 1; k < order.length - 1; k += 1) {
+      const i = order[k];
+      const j = order[k + 1];
+      path += ` Q ${fixed(px[i])} ${fixed(py[i])} ${fixed((px[i] + px[j]) / 2)} ${fixed((py[i] + py[j]) / 2)}`;
+    }
+    const last = order[order.length - 1];
+    return `${path} L ${fixed(px[last])} ${fixed(py[last])}`;
+  };
+  const forward = Array.from({ length: count }, (_, i) => i);
+  const backward = [...forward].reverse();
+  const endR = fixed(ws[count - 1] / 2);
+  const startR = fixed(ws[0] / 2);
+  return (
+    `M ${fixed(ax[0])} ${fixed(ay[0])}` +
+    side(ax, ay, forward) +
+    ` A ${endR} ${endR} 0 0 0 ${fixed(bx[count - 1])} ${fixed(by[count - 1])}` +
+    side(bx, by, backward) +
+    ` A ${startR} ${startR} 0 0 0 ${fixed(ax[0])} ${fixed(ay[0])} Z`
+  );
 }
 
 function round(value: number): number {

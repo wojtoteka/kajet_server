@@ -22,7 +22,7 @@ import {
   type Shape,
 } from "@/lib/shapes";
 import { pageHeight, pageWidth } from "@/lib/handwriting/pages";
-import { strokeLook } from "@/lib/handwriting/ink";
+import { pressureOutlinePath, strokeLook } from "@/lib/handwriting/ink";
 
 /*
   Jedna kartka na pulpicie: tło, zdjęcia, kształty, atrament i pola tekstowe -
@@ -110,9 +110,15 @@ export function ItemMarks({
 }
 
 export const StrokeMark = memo(function StrokeMark({ stroke }: { stroke: Stroke }) {
+  const look = strokeLook(stroke);
+  if (look.pressure) {
+    // Pióro z rysika: wypełniony obrys o grubości z nacisku.
+    const outline = pressureOutlinePath(stroke.points ?? [], look.width);
+    if (!outline) return null;
+    return <path d={outline} fill={displayInkColor(stroke.color)} stroke="none" />;
+  }
   const path = strokePath(stroke);
   if (!path) return null;
-  const look = strokeLook(stroke);
   return (
     <path
       d={path}
