@@ -3091,6 +3091,70 @@ span.hw-dock-label {
   display: none;
 }
 
+/* Okienko ze skrótami klawiszowymi - nad pulpitem, w prawym górnym rogu. */
+.hw-help {
+  position: absolute;
+  top: 64px;
+  right: 12px;
+  z-index: 2;
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100% - 80px);
+  overflow: auto;
+  padding: 12px 14px;
+  background: var(--sheet);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  user-select: text;
+}
+
+.hw-fullscreen .hw-help {
+  top: auto;
+  bottom: 64px;
+}
+
+.hw-help-list {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 200px) 1fr;
+  column-gap: 12px;
+  row-gap: 7px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+/* Wiersz nie ma własnej siatki - obie kolumny trzyma lista, więc opisy stoją
+   w jednej linii, choćby klawisze w którymś wierszu były dłuższe. */
+.hw-help-list > div {
+  display: contents;
+}
+
+.hw-help-list dt {
+  color: var(--text-muted);
+  line-height: 1.9;
+}
+
+.hw-help-list kbd {
+  white-space: nowrap;
+}
+
+.hw-help-list dd {
+  margin: 0;
+}
+
+.hw-help-list kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+  color: var(--text);
+  background: var(--desk);
+  border: var(--hairline) solid var(--rule);
+  border-radius: 4px;
+}
+
 .hw-inline-field {
   margin: 0;
   display: inline-flex;

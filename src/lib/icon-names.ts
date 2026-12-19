@@ -96,6 +96,7 @@ export const ICON_NAMES = [
   "ink_highlighter",
   "install_mobile",
   "key",
+  "keyboard",
   "label",
   "landscape",
   "light_mode",

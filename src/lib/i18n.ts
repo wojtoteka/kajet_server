@@ -440,6 +440,19 @@ export type Words = {
   zoomActualSize: string;
   zoomFitWidth: string;
   deskHint: string;
+  closeWord: string;
+  keyWheel: string;
+  keySpace: string;
+  keyMiddleButton: string;
+  shortcutsWord: string;
+  scTools: string;
+  scSize: string;
+  scDelete: string;
+  scEscape: string;
+  scZoom: string;
+  scZoomKeys: string;
+  scPan: string;
+  scPages: string;
   handwritingCanvas: string;
 
 
@@ -1642,7 +1655,20 @@ const pl: Words = {
   zoomActualSize: "Rozmiar rzeczywisty (100%)",
   zoomFitWidth: "Dopasuj do szerokości",
   deskHint:
-    "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę.",
+    "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę. Skróty: ?",
+  closeWord: "Zamknij",
+  keyWheel: "kółko",
+  keySpace: "Spacja",
+  keyMiddleButton: "środkowy przycisk",
+  shortcutsWord: "Skróty klawiszowe",
+  scTools: "Pióro, cienkopis, zakreślacz (marker), gumka, kształty, wskaźnik, rączka",
+  scSize: "Cieńsza / grubsza kreska",
+  scDelete: "Usuń zaznaczony kształt albo zdjęcie",
+  scEscape: "Odznacz, a potem wyjdź z pełnego ekranu",
+  scZoom: "Przybliż albo oddal wokół kursora (też szczypanie na gładziku)",
+  scZoomKeys: "Przybliż / oddal / dopasuj do szerokości",
+  scPan: "Trzymaj spację albo środkowy przycisk myszy i przeciągnij kartkę",
+  scPages: "Poprzednia / następna strona",
   handwritingCanvas: "Edytor odręczny",
 
   nodeGraphite: "Grafit",
@@ -3035,7 +3061,21 @@ const en: Words = {
   fullscreenOff: "Exit full screen",
   zoomActualSize: "Actual size (100%)",
   zoomFitWidth: "Fit to width",
-  deskHint: "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet.",
+  deskHint:
+    "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet. Shortcuts: ?",
+  closeWord: "Close",
+  keyWheel: "wheel",
+  keySpace: "Space",
+  keyMiddleButton: "middle button",
+  shortcutsWord: "Keyboard shortcuts",
+  scTools: "Pen, fineliner, highlighter (marker), eraser, shapes, pointer, hand",
+  scSize: "Thinner / thicker line",
+  scDelete: "Delete the selected shape or photo",
+  scEscape: "Deselect, then leave full screen",
+  scZoom: "Zoom in or out around the cursor (trackpad pinch too)",
+  scZoomKeys: "Zoom in / zoom out / fit to width",
+  scPan: "Hold Space or the middle mouse button and drag the sheet",
+  scPages: "Previous / next page",
   handwritingCanvas: "Handwriting editor",
 
   nodeGraphite: "Graphite",

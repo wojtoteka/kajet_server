@@ -87,6 +87,7 @@ import {
   type View,
 } from "@/lib/handwriting/view";
 import { ShapeMark, SheetPage, StrokeMark } from "@/components/handwriting/SheetPage";
+import { EditHistory, applyChange, diffPages } from "@/lib/handwriting/history";
 
 /*
   Edytor notatki odręcznej na stronie - pulpit jak tablica (Canva, Whiteboard)
@@ -284,6 +285,27 @@ function typingTarget(target: EventTarget | null): boolean {
   return !["button", "checkbox", "radio", "range", "color", "submit", "reset", "file"].includes(type);
 }
 
+/**
+ * Spis skrótów do okienka „Skróty klawiszowe": klawisze i co robią. Klawisze
+ * to lista - „+" i „/" stoją między nimi jako zwykły tekst, reszta w <kbd>.
+ */
+function shortcutRows(words: Words): [string[], string][] {
+  return [
+    [["P", "F", "M", "E", "S", "V", "H"], words.scTools],
+    [["Ctrl", "+", "Z"], words.undoLastThing],
+    [["Ctrl", "+", "Shift", "+", "Z", "/", "Ctrl", "+", "Y"], words.redoWord],
+    [["[", "/", "]"], words.scSize],
+    [["Delete"], words.scDelete],
+    [["Esc"], words.scEscape],
+    [["Ctrl", "+", words.keyWheel], words.scZoom],
+    [["Ctrl", "+", "=", "/", "−", "/", "0"], words.scZoomKeys],
+    [[words.keySpace, "/", words.keyMiddleButton], words.scPan],
+    [["PageUp", "/", "PageDown"], words.scPages],
+    [["Ctrl", "+", "S"], words.save],
+    [["?"], words.shortcutsWord],
+  ];
+}
+
 /** Palec przesuwa kartkę zamiast pisać - wybór zostaje w przeglądarce. */
 const FINGER_KEY = "kajet-hw-finger";
 
@@ -366,8 +388,16 @@ export function HandwritingEditor({
   // Shift na klawiaturze i drugi palec na ekranie znaczą to samo co blokada.
   const shiftDown = useRef(false);
   const secondPointer = useRef(false);
-  // Co po kolei przybyło na kartkę - stąd wie „cofnij", co ma zdjąć.
-  const added = useRef<{ kind: "stroke" | "shape"; pageId: string; id: string }[]>([]);
+  /*
+    Historia zmian: cofnij i ponów jak w aplikacji, po identyfikatorach -
+    cofnięcie nie rusza tego, co w tym czasie dopisał ktoś inny.
+  */
+  const history = useRef(new EditHistory());
+  const [historyState, setHistoryState] = useState({ undo: false, redo: false });
+  // Strony z chwili, w której zaczął się gest - do historii idzie całość gestu.
+  const gestureStart = useRef<Page[] | null>(null);
+  // Okienko ze skrótami klawiszowymi.
+  const [showShortcuts, setShowShortcuts] = useState(false);
   // Pytanie o wyczyszczenie strony - własne okno zamiast window.confirm.
   const [askingClear, setAskingClear] = useState<string | null>(null);
 
@@ -662,7 +692,7 @@ export function HandwritingEditor({
     read: readPiece,
     write: (merged, info) => {
       setNoteTitle(merged.title);
-      setPages(merged.pages);
+      putPages(merged.pages);
       setBackground(merged.background);
       if (info.clean) markAfterRender.current = true;
     },
@@ -693,7 +723,8 @@ export function HandwritingEditor({
     naprawioną kartkę za już zapisaną i nic by nie wysłał.
   */
   useEffect(() => {
-    setPages((list) => fitHeightsToContent(list));
+    putPages(fitHeightsToContent(pagesRef.current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -754,12 +785,46 @@ export function HandwritingEditor({
     startTransition(() => uploadSubmit(data));
   }
 
-  // --- Strony ---
+  // --- Strony i historia ---
 
   const pageIndexOf = (pageId: string) => pagesRef.current.findIndex((entry) => entry.id === pageId);
 
+  /** Nowe strony: ref od razu (gesty czytają go między klatkami), stan do rysowania. */
+  function putPages(next: Page[]) {
+    if (next === pagesRef.current) return;
+    pagesRef.current = next;
+    setPages(next);
+  }
+
+  function refreshHistory() {
+    setHistoryState({ undo: history.current.canUndo, redo: history.current.canRedo });
+  }
+
+  /** Zmiana kartki z wpisem do historii. */
+  function edit(transform: (current: Page[]) => Page[]) {
+    const before = pagesRef.current;
+    const after = transform(before);
+    if (after === before) return;
+    putPages(after);
+    if (history.current.record(diffPages(before, after))) refreshHistory();
+  }
+
+  /** Początek gestu, który zmienia kartkę po trochu (gumka, przesuwanie). */
+  function beginEdit() {
+    gestureStart.current = pagesRef.current;
+  }
+
+  /** Koniec takiego gestu - cały gest to jeden krok historii. */
+  function finishEdit() {
+    const start = gestureStart.current;
+    gestureStart.current = null;
+    if (!start) return;
+    if (history.current.record(diffPages(start, pagesRef.current))) refreshHistory();
+  }
+
+  /** Zmiana strony w trakcie gestu - historia dostanie ją przy finishEdit. */
   function patchPage(pageId: string, transform: (current: Page) => Page) {
-    setPages((list) => list.map((entry) => (entry.id === pageId ? transform(entry) : entry)));
+    putPages(pagesRef.current.map((entry) => (entry.id === pageId ? transform(entry) : entry)));
   }
 
   /**
@@ -768,7 +833,7 @@ export function HandwritingEditor({
    * wydłuża się o krok.
    */
   function addToPage(pageId: string, transform: (current: Page) => Page) {
-    setPages((list) => {
+    edit((list) => {
       const index = list.findIndex((entry) => entry.id === pageId);
       if (index < 0) return list;
       const next = list.map((entry, at) => (at === index ? transform(entry) : entry));
@@ -778,48 +843,50 @@ export function HandwritingEditor({
 
   function commitStroke(pageId: string, finished: Stroke) {
     addToPage(pageId, (current) => ({ ...current, strokes: [...(current.strokes ?? []), finished] }));
-    added.current.push({ kind: "stroke", pageId, id: finished.id });
   }
 
   function addPage() {
     const list = pagesRef.current;
-    const page = blankPageLike(list[list.length - 1]);
-    setPages([...list, page]);
+    edit((current) => [...current, blankPageLike(current[current.length - 1])]);
     // Kadr jedzie do nowej strony, gdy pulpit już ją zna.
     requestAnimationFrame(() => showPage(list.length));
   }
 
   function clearPage(pageId: string) {
-    patchPage(pageId, (current) => ({ ...current, strokes: [], shapes: [] }));
-    added.current = added.current.filter((entry) => entry.pageId !== pageId);
+    edit((list) =>
+      list.map((entry) => (entry.id === pageId ? { ...entry, strokes: [], shapes: [] } : entry)),
+    );
     setSelectedShape(null);
   }
 
-  /**
-   * Cofa ostatnią rzecz położoną na kartce - kreskę albo kształt. Spis
-   * przybytków prowadzimy sami, bo z samej strony nie da się odczytać, co
-   * powstało później: kreski i kształty leżą w osobnych spisach.
-   */
-  function undoLast() {
-    const last = added.current.pop();
-    if (!last) {
-      // Notatka otwarta z dysku nie ma tego spisu - wtedy jak dotąd schodzi
-      // ostatnia kreska bieżącej strony.
-      const index = pageNow();
-      const page = pagesRef.current[index];
-      if (!page) return;
-      patchPage(page.id, (current) => ({
-        ...current,
-        strokes: (current.strokes ?? []).slice(0, -1),
-      }));
-      return;
+  /** Po cofnięciu albo ponowieniu zaznaczenie nie może wskazywać rzeczy, której nie ma. */
+  function forgetMissingSelection(list: Page[]) {
+    if (selectedShape && !list.some((entry) => (entry.shapes ?? []).some((shape) => shape.id === selectedShape))) {
+      setSelectedShape(null);
     }
-    patchPage(last.pageId, (current) =>
-      last.kind === "stroke"
-        ? { ...current, strokes: (current.strokes ?? []).filter((entry) => entry.id !== last.id) }
-        : { ...current, shapes: (current.shapes ?? []).filter((entry) => entry.id !== last.id) },
-    );
-    if (last.kind === "shape" && selectedShape === last.id) setSelectedShape(null);
+    if (selectedImage && !list.some((entry) => (entry.images ?? []).some((image) => image.id === selectedImage))) {
+      setSelectedImage(null);
+    }
+  }
+
+  function undo() {
+    if (gesture.current) return;
+    const change = history.current.takeUndo();
+    refreshHistory();
+    if (!change) return;
+    const next = applyChange(pagesRef.current, change, "undo");
+    putPages(next);
+    forgetMissingSelection(next);
+  }
+
+  function redo() {
+    if (gesture.current) return;
+    const change = history.current.takeRedo();
+    refreshHistory();
+    if (!change) return;
+    const next = applyChange(pagesRef.current, change, "redo");
+    putPages(next);
+    forgetMissingSelection(next);
   }
 
   /** Strona, która zajmuje środek ramki. */
@@ -948,14 +1015,13 @@ export function HandwritingEditor({
   }
 
   function removeShape(id: string) {
-    setPages((list) =>
+    edit((list) =>
       list.map((entry) =>
         (entry.shapes ?? []).some((shape) => shape.id === id)
           ? { ...entry, shapes: (entry.shapes ?? []).filter((shape) => shape.id !== id) }
           : entry,
       ),
     );
-    added.current = added.current.filter((entry) => entry.id !== id);
     setSelectedShape(null);
   }
 
@@ -1005,6 +1071,7 @@ export function HandwritingEditor({
       const raw = onPage(index, point);
       const reach = HANDLE_REACH_PX / zoom;
       if (Math.hypot(raw.x - frameOf.rotate.x, raw.y - frameOf.rotate.y) <= reach) {
+        beginEdit();
         gesture.current = {
           kind: "shape",
           pointer,
@@ -1017,6 +1084,7 @@ export function HandwritingEditor({
         (entry) => Math.hypot(raw.x - entry.x, raw.y - entry.y) <= reach,
       );
       if (handle >= 0) {
+        beginEdit();
         gesture.current = {
           kind: "shape",
           pointer,
@@ -1029,6 +1097,7 @@ export function HandwritingEditor({
     const hit = shapeAt(page, local.x, local.y);
     if (hit) {
       setSelectedShape(hit.id);
+      beginEdit();
       gesture.current = {
         kind: "shape",
         pointer,
@@ -1073,12 +1142,15 @@ export function HandwritingEditor({
 
   function shapePointerUp(current: Extract<Gesture, { kind: "shape" }>) {
     secondPointer.current = false;
-    if (current.drag.what !== "draw") return;
+    if (current.drag.what !== "draw") {
+      // Przesunięcie, rozciągnięcie albo obrót - jeden krok historii.
+      finishEdit();
+      return;
+    }
     const drawn = draftShape?.shape;
     setDraftShape(null);
     if (!drawn || !shapeBigEnough(drawn)) return;
     addToPage(current.pageId, (page) => ({ ...page, shapes: [...(page.shapes ?? []), drawn] }));
-    added.current.push({ kind: "shape", pageId: current.pageId, id: drawn.id });
     setSelectedShape(drawn.id);
   }
 
@@ -1126,7 +1198,7 @@ export function HandwritingEditor({
   }
 
   function removeImage(id: string) {
-    setPages((list) =>
+    edit((list) =>
       list.map((entry) =>
         (entry.images ?? []).some((image) => image.id === id)
           ? { ...entry, images: (entry.images ?? []).filter((image) => image.id !== id) }
@@ -1155,6 +1227,7 @@ export function HandwritingEditor({
       chosen &&
       Math.hypot(local.x - (chosen.x + chosen.width), local.y - (chosen.y + chosen.height)) <= reach
     ) {
+      beginEdit();
       gesture.current = {
         kind: "image",
         pointer,
@@ -1172,6 +1245,7 @@ export function HandwritingEditor({
       return;
     }
     setSelectedImage(hit.id);
+    beginEdit();
     gesture.current = {
       kind: "image",
       pointer,
@@ -1308,6 +1382,9 @@ export function HandwritingEditor({
     const was = gesture.current;
     if (was?.kind === "draw") setDraft(null);
     if (was?.kind === "shape" && was.drag.what === "draw") setDraftShape(null);
+    if (was?.kind === "erase" || was?.kind === "image" || (was?.kind === "shape" && was.drag.what !== "draw")) {
+      finishEdit();
+    }
     gesture.current = {
       kind: "pinch",
       distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
@@ -1373,6 +1450,7 @@ export function HandwritingEditor({
     }
     if (tool === "eraser") {
       const local = onPage(index, point);
+      beginEdit();
       gesture.current = { kind: "erase", pointer: event.pointerId, pageId: page.id };
       showEraserRing(point);
       applyEraser(page.id, local.x, local.y);
@@ -1485,6 +1563,10 @@ export function HandwritingEditor({
       setPanning(false);
       return;
     }
+    if (current.kind === "erase" || current.kind === "image") {
+      finishEdit();
+      return;
+    }
     if (current.kind === "shape") {
       shapePointerUp(current);
       return;
@@ -1496,40 +1578,129 @@ export function HandwritingEditor({
     }
   }
 
-  // --- Klawiatura: przesuwanie spacją i przybliżanie ---
+  // --- Klawiatura ---
 
-  useEffect(() => {
-    const active = () => {
-      const root = rootRef.current;
-      return Boolean(root && (fullscreenRef.current || root.contains(document.activeElement)));
-    };
-    const down = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && fullscreenRef.current && !document.querySelector(".confirm-veil")) {
-        leaveFullscreen();
+  /** Narzędzia pod literami - te same w spisie skrótów. */
+  const TOOL_KEYS: Record<string, Tool> = {
+    p: "pen",
+    f: "fineliner",
+    m: "highlighter",
+    e: "eraser",
+    s: "shapes",
+    v: "select",
+    h: "hand",
+  };
+
+  function chooseTool(next: Tool) {
+    setTool(next);
+    // Kształt zostaje wzięty tylko przy narzędziu, które umie go ruszyć.
+    if (next !== "shapes") setSelectedShape(null);
+    if (next !== "select") setSelectedImage(null);
+  }
+
+  function stepSize(direction: 1 | -1) {
+    const at = SIZES.findIndex((value) => value >= size);
+    const index = at < 0 ? SIZES.length - 1 : at;
+    setSize(SIZES[Math.min(SIZES.length - 1, Math.max(0, index + direction))]);
+  }
+
+  /*
+    Skróty działają, kiedy edytor ma skupienie (kliknięcie w pulpit je daje)
+    albo stoi na całym ekranie - i nigdy w polu do pisania. Funkcja siedzi
+    w refie, żeby słuchacz na oknie zawsze widział bieżący stan edytora.
+  */
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKey.current = (event: KeyboardEvent) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const dialogOpen = Boolean(document.querySelector(".confirm-veil"));
+    if (dialogOpen) return;
+    const active = fullscreenRef.current || root.contains(document.activeElement);
+
+    if (event.key === "Escape") {
+      if (showShortcuts) {
+        setShowShortcuts(false);
         return;
       }
-      if (typingTarget(event.target) || !active()) return;
-      if (event.code === "Space" && !event.ctrlKey && !event.metaKey) {
-        // Spacja trzymana nad pulpitem łapie kartkę „ręką", jak w programach graficznych.
+      if (!active) return;
+      if (selectedShape || selectedImage) {
+        setSelectedShape(null);
+        setSelectedImage(null);
+        return;
+      }
+      if (fullscreenRef.current) leaveFullscreen();
+      return;
+    }
+    if (typingTarget(event.target) || !active) return;
+
+    if (event.code === "Space" && !event.ctrlKey && !event.metaKey) {
+      // Spacja trzymana nad pulpitem łapie kartkę „ręką", jak w programach graficznych.
+      event.preventDefault();
+      if (!spaceRef.current) {
+        spaceRef.current = true;
+        setSpaceHeld(true);
+      }
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey || event.metaKey) {
+      if (event.altKey) return;
+      if (key === "z" && !event.shiftKey) {
         event.preventDefault();
-        if (!spaceRef.current) {
-          spaceRef.current = true;
-          setSpaceHeld(true);
-        }
-        return;
-      }
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (event.key === "=" || event.key === "+") {
+        undo();
+      } else if ((key === "z" && event.shiftKey) || key === "y") {
+        event.preventDefault();
+        redo();
+      } else if (key === "=" || key === "+") {
         event.preventDefault();
         zoomBy(ZOOM_STEP);
-      } else if (event.key === "-" || event.key === "_") {
+      } else if (key === "-" || key === "_") {
         event.preventDefault();
         zoomBy(1 / ZOOM_STEP);
-      } else if (event.key === "0") {
+      } else if (key === "0") {
         event.preventDefault();
         fitWidth();
       }
-    };
+      return;
+    }
+    if (event.altKey) return;
+
+    if (key === "delete" || key === "backspace") {
+      if (selectedShape) {
+        event.preventDefault();
+        removeShape(selectedShape);
+      } else if (selectedImage) {
+        event.preventDefault();
+        removeImage(selectedImage);
+      }
+      return;
+    }
+    if (key === "pagedown" || key === "pageup") {
+      event.preventDefault();
+      const here = pageNow();
+      showPage(Math.min(pagesRef.current.length - 1, Math.max(0, here + (key === "pagedown" ? 1 : -1))));
+      return;
+    }
+    if (key === "[" || key === "]") {
+      event.preventDefault();
+      stepSize(key === "]" ? 1 : -1);
+      return;
+    }
+    if (event.key === "?") {
+      event.preventDefault();
+      setShowShortcuts((open) => !open);
+      return;
+    }
+    const chosen = TOOL_KEYS[key];
+    if (chosen && !event.shiftKey) {
+      event.preventDefault();
+      chooseTool(chosen);
+    }
+  };
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => onKey.current(event);
     const up = (event: KeyboardEvent) => {
       if (event.code === "Space" && spaceRef.current) {
         spaceRef.current = false;
@@ -1542,7 +1713,7 @@ export function HandwritingEditor({
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [zoomBy, fitWidth, leaveFullscreen]);
+  }, []);
 
   // --- Kolory ---
 
@@ -1601,9 +1772,6 @@ export function HandwritingEditor({
   const pageCount = pages.length;
   const shownPage = view ? currentPage(view, layout, frame.height) : 0;
   const chosenShape = tool === "shapes" ? shapeById(selectedShape) : null;
-  const canUndo = pages.some(
-    (entry) => (entry.strokes?.length ?? 0) > 0 || (entry.shapes?.length ?? 0) > 0,
-  );
 
   const cursor = panning
     ? "grabbing"
@@ -1694,28 +1862,23 @@ export function HandwritingEditor({
       <div className="editor-toolbar hw-toolbar" role="toolbar" aria-label={words.handwritingToolbar}>
         {(
           [
-            ["pen", words.toolPen, "stylus"],
-            ["fineliner", words.toolFineliner, "edit"],
-            ["highlighter", words.toolHighlighter, "ink_highlighter"],
-            ["eraser", words.toolEraser, "ink_eraser"],
-            ["shapes", words.toolShapes, "shapes"],
-            ["select", words.toolPointer, "arrow_selector_tool"],
-            ["hand", words.toolHand, "pan_tool"],
+            ["pen", words.toolPen, "stylus", "P"],
+            ["fineliner", words.toolFineliner, "edit", "F"],
+            ["highlighter", words.toolHighlighter, "ink_highlighter", "M"],
+            ["eraser", words.toolEraser, "ink_eraser", "E"],
+            ["shapes", words.toolShapes, "shapes", "S"],
+            ["select", words.toolPointer, "arrow_selector_tool", "V"],
+            ["hand", words.toolHand, "pan_tool", "H"],
           ] as const
-        ).map(([id, label, icon]) => (
+        ).map(([id, label, icon, key]) => (
           <button
             key={id}
             type="button"
             className={`compact icon-only${tool === id ? " on" : ""}`}
-            title={label}
+            title={`${label} (${key})`}
             aria-label={label}
             aria-pressed={tool === id}
-            onClick={() => {
-              setTool(id);
-              // Kształt zostaje wzięty tylko przy narzędziu, które umie go ruszyć.
-              if (id !== "shapes") setSelectedShape(null);
-              if (id !== "select") setSelectedImage(null);
-            }}
+            onClick={() => chooseTool(id)}
           >
             <Icon name={icon} filled={tool === id} />
           </button>
@@ -1723,12 +1886,22 @@ export function HandwritingEditor({
         <button
           type="button"
           className="compact icon-only"
-          title={words.undoLastThing}
+          title={`${words.undoLastThing} (Ctrl+Z)`}
           aria-label={words.undoLastThing}
-          disabled={!canUndo}
-          onClick={undoLast}
+          disabled={!historyState.undo}
+          onClick={undo}
         >
           <Icon name="undo" />
+        </button>
+        <button
+          type="button"
+          className="compact icon-only"
+          title={`${words.redoWord} (Ctrl+Shift+Z)`}
+          aria-label={words.redoWord}
+          disabled={!historyState.redo}
+          onClick={redo}
+        >
+          <Icon name="redo" />
         </button>
         {touchScreen ? (
           <button
@@ -2193,7 +2366,57 @@ export function HandwritingEditor({
           >
             <Icon name={fullscreen ? "fullscreen_exit" : "fullscreen"} />
           </button>
+          <button
+            type="button"
+            className={`compact icon-only hw-zoom-step${showShortcuts ? " on" : ""}`}
+            onClick={() => setShowShortcuts((open) => !open)}
+            title={`${words.shortcutsWord} (?)`}
+            aria-label={words.shortcutsWord}
+            aria-expanded={showShortcuts}
+          >
+            <Icon name="keyboard" />
+          </button>
         </div>
+
+        {showShortcuts ? (
+          <div
+            className="hw-help"
+            role="dialog"
+            aria-label={words.shortcutsWord}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <div className="row-spread">
+              <p className="eyebrow" style={{ margin: 0 }}>
+                {words.shortcutsWord}
+              </p>
+              <button
+                type="button"
+                className="compact icon-only"
+                onClick={() => setShowShortcuts(false)}
+                aria-label={words.closeWord}
+                title={words.closeWord}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <dl className="hw-help-list">
+              {shortcutRows(words).map(([keys, what]) => (
+                <div key={what}>
+                  <dt>
+                    {keys.map((part, at) =>
+                      part === "/" || part === "+" ? (
+                        <span key={at}> {part} </span>
+                      ) : (
+                        <kbd key={at}>{part}</kbd>
+                      ),
+                    )}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
       </div>
 
       {/* Błąd zapisu i odmowa wysłania zdjęcia stoją przy przycisku zapisu. */}
