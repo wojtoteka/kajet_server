@@ -5,7 +5,8 @@
   podpisuje pytanie adresem strony („Strona ... mówi:") i wygląda obco -
   to tutaj leży na tej samej kartce co reszta panelu.
 
-  Escape i kliknięcie obok okna znaczą „Anuluj". Skupienie zaczyna na
+  Escape i kliknięcie obok okna znaczą to samo co przycisk anulowania
+  (podpis ze słownika, więc po angielsku to „Cancel"). Skupienie zaczyna na
   bezpiecznym przycisku, żeby przypadkowy Enter niczego nie skasował.
 */
 
@@ -50,7 +51,7 @@ export function ConfirmDialog({
         <p className="confirm-question">{question}</p>
         <div className="confirm-actions">
           <button type="button" onClick={onCancel} autoFocus>
-            Anuluj
+            {words.cancel}
           </button>
           <button
             type="button"
