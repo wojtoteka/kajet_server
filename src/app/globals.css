@@ -3155,6 +3155,47 @@ span.hw-dock-label {
   border-radius: 4px;
 }
 
+/* Dolny rząd paska: ustawienia narzędzia z lewej, strony i zdjęcia z prawej. */
+.hw-toolbar + .hw-context {
+  margin-top: 6px;
+  min-height: 46px;
+}
+
+.hw-context-label {
+  color: var(--text-muted);
+  padding-inline: 2px;
+}
+
+.hw-context-spacer {
+  flex: 1 0 8px;
+}
+
+.hw-select {
+  width: auto;
+  min-height: 34px;
+  padding: 4px 30px 4px 8px;
+  font-size: 12px;
+}
+
+/* Grubość: krótka kreska tej grubości obok liczby. */
+.hw-width {
+  gap: 6px;
+  min-width: 48px;
+}
+
+.hw-width-line {
+  display: inline-block;
+  width: 14px;
+  border-radius: 99px;
+  background: currentColor;
+}
+
+.hw-eraser-dot {
+  display: inline-block;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
 .hw-inline-field {
   margin: 0;
   display: inline-flex;

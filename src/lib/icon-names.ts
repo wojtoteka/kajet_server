@@ -101,6 +101,7 @@ export const ICON_NAMES = [
   "landscape",
   "light_mode",
   "lightbulb",
+  "line_style",
   "linear_scale",
   "link",
   "local_cafe",

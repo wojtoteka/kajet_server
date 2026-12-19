@@ -441,6 +441,21 @@ export type Words = {
   zoomFitWidth: string;
   deskHint: string;
   closeWord: string;
+  toolOptions: string;
+  toolMarker: string;
+  toolPencil: string;
+  toolDashed: string;
+  widthWord: string;
+  sizeWord: string;
+  eraserPart: string;
+  eraserPartHint: string;
+  eraserWhole: string;
+  eraserWholeHint: string;
+  removePage: string;
+  confirmRemovePage: string;
+  addPageHint: string;
+  scPens: string;
+  scEraserMode: string;
   keyWheel: string;
   keySpace: string;
   keyMiddleButton: string;
@@ -1657,11 +1672,26 @@ const pl: Words = {
   deskHint:
     "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę. Skróty: ?",
   closeWord: "Zamknij",
+  toolOptions: "Ustawienia narzędzia",
+  toolMarker: "Pisak",
+  toolPencil: "Ołówek",
+  toolDashed: "Przerywana",
+  widthWord: "Grubość",
+  sizeWord: "Rozmiar",
+  eraserPart: "Wyciera",
+  eraserPartHint: "Gumka wyciera tylko to, po czym przejedziesz",
+  eraserWhole: "Całe kreski",
+  eraserWholeHint: "Gumka usuwa całą kreskę (i kształt), której dotkniesz",
+  removePage: "Usuń stronę",
+  confirmRemovePage: "Usunąć stronę {n} razem z wszystkim, co na niej jest? Da się to cofnąć (Ctrl+Z).",
+  addPageHint: "Dołóż pustą stronę na końcu",
+  scPens: "Pisak: pióro, cienkopis, ołówek, linia przerywana",
+  scEraserMode: "Gumka: przełącz wycieranie kawałka / całych kresek",
   keyWheel: "kółko",
   keySpace: "Spacja",
   keyMiddleButton: "środkowy przycisk",
   shortcutsWord: "Skróty klawiszowe",
-  scTools: "Pióro, cienkopis, zakreślacz (marker), gumka, kształty, wskaźnik, rączka",
+  scTools: "Zakreślacz (marker), gumka, kształty, wskaźnik, rączka",
   scSize: "Cieńsza / grubsza kreska",
   scDelete: "Usuń zaznaczony kształt albo zdjęcie",
   scEscape: "Odznacz, a potem wyjdź z pełnego ekranu",
@@ -3064,11 +3094,26 @@ const en: Words = {
   deskHint:
     "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet. Shortcuts: ?",
   closeWord: "Close",
+  toolOptions: "Tool settings",
+  toolMarker: "Pen",
+  toolPencil: "Pencil",
+  toolDashed: "Dashed",
+  widthWord: "Width",
+  sizeWord: "Size",
+  eraserPart: "Rub out",
+  eraserPartHint: "The eraser rubs out only what you run over",
+  eraserWhole: "Whole strokes",
+  eraserWholeHint: "The eraser removes the whole stroke (and shape) it touches",
+  removePage: "Delete page",
+  confirmRemovePage: "Delete page {n} with everything on it? You can undo this (Ctrl+Z).",
+  addPageHint: "Add a blank page at the end",
+  scPens: "Pen: fountain pen, fineliner, pencil, dashed line",
+  scEraserMode: "Eraser: switch between rubbing out and whole strokes",
   keyWheel: "wheel",
   keySpace: "Space",
   keyMiddleButton: "middle button",
   shortcutsWord: "Keyboard shortcuts",
-  scTools: "Pen, fineliner, highlighter (marker), eraser, shapes, pointer, hand",
+  scTools: "Highlighter (marker), eraser, shapes, pointer, hand",
   scSize: "Thinner / thicker line",
   scDelete: "Delete the selected shape or photo",
   scEscape: "Deselect, then leave full screen",
