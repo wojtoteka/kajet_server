@@ -997,15 +997,16 @@ button.on,
 /* --- Note editors --- */
 
 /*
-  Pasek narzędzi edytora: jeden rząd. Gdy przyciski nie mieszczą się
-  (telefon, drugi pasek z kółkami farby), jedzie w bok w samej ramce -
-  jak tabela w .table-scroll - zamiast zawijać się na kartkę.
-  Dzieci się nie kurczą, żeby palec trafiał w ten sam cel co na szerokim
-  ekranie. Pasek przewijania bierze barwy motywu z reguł wyżej.
+  Pasek narzędzi edytora. Gdy przyciski nie mieszczą się w rzędzie, rząd się
+  zawija - nic nie chowa się za krawędzią i nie trzeba przewijać paska w bok
+  (tak było wcześniej i przycisków po prostu nie było widać). Żeby zawijanie
+  nie robiło z paska ściany przycisków, rzadsze rzeczy siedzą w rozwijanych
+  menu (ToolbarMenu). Dzieci się nie kurczą, żeby palec trafiał w ten sam cel
+  co na szerokim ekranie.
 */
 .editor-toolbar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -1013,8 +1014,6 @@ button.on,
   border: var(--hairline) solid var(--rule);
   border-radius: var(--radius);
   max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
 }
 
 .editor-toolbar > * {
@@ -1048,6 +1047,162 @@ select.toolbar-select {
   min-height: 22px;
   background: var(--rule);
   margin-inline: 4px;
+}
+
+/* Kilka przycisków, które przy zawijaniu paska idą do nowej linii razem
+   (np. przybliżenie: −, 100%, +, dopasuj). */
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* --- Rozwijane menu w pasku (ToolbarMenu.tsx) --- */
+
+.toolbar-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.toolbar-menu-trigger {
+  gap: 6px;
+}
+
+.toolbar-menu-caret {
+  margin-left: -2px;
+  margin-right: -4px;
+  opacity: 0.7;
+}
+
+.toolbar-menu-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: var(--hairline) solid var(--rule);
+}
+
+.toolbar-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 8px;
+  background: var(--sheet);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.toolbar-menu-heading {
+  margin: 4px 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.toolbar-menu-note {
+  margin: 2px 4px;
+  color: var(--text-muted);
+}
+
+.toolbar-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--rule);
+}
+
+.toolbar-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+}
+
+.toolbar-menu-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Pozycja menu: cały wiersz, ikona i napis od lewej - jak lista, nie jak
+   rząd przycisków. Bez ramki, dopóki nie jest wybrana. */
+button.menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+button.menu-item:hover:not(:disabled) {
+  background: var(--desk);
+}
+
+button.menu-item.on {
+  border-color: var(--accent);
+  background: var(--accent-haze);
+}
+
+.menu-item-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pole w okienku menu: podpis nad kontrolką (krój, rozmiar, barwa notatki). */
+.toolbar-menu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+}
+
+.toolbar-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.toolbar-menu-field select {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 30px 4px 8px;
+}
+
+label.toolbar-menu-row {
+  margin: 0;
+  cursor: pointer;
+}
+
+/* Menu stylu akapitu ma stałą szerokość - zmiana „Nagłówek 1" na „Zwykły
+   tekst" nie przesuwa reszty paska. */
+.text-style-menu .toolbar-menu-trigger {
+  min-width: 140px;
+  justify-content: space-between;
+}
+
+@media (max-width: 600px) {
+  .text-bar-long {
+    display: none;
+  }
+
+  .text-style-menu .toolbar-menu-trigger {
+    min-width: 0;
+  }
 }
 
 .ink-swatch {
@@ -3203,15 +3358,103 @@ span.hw-dock-label {
   border-radius: 4px;
 }
 
-/* Dolny rząd paska: ustawienia narzędzia z lewej, strony i zdjęcia z prawej. */
-.hw-toolbar + .hw-context {
-  margin-top: 6px;
-  min-height: 46px;
+/* Dwa rzędy paska jeden pod drugim. Dolny trzyma ustawienia wybranego
+   narzędzia i ma stałą wysokość - zmiana narzędzia nie przesuwa kartki. */
+.hw-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.hw-context-label {
+.hw-context {
+  min-height: 54px;
+}
+
+.hw-context .hw-context-label {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
   padding-inline: 2px;
+}
+
+.hw-swatches,
+.hw-widths {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-text-size {
+  min-width: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-colour-panel {
+  min-width: 300px;
+}
+
+.hw-opacity {
+  white-space: nowrap;
+}
+
+.hw-opacity input[type="range"] {
+  width: 110px;
+}
+
+.hw-opacity-value {
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Grubości i barwy: na szerokim ekranie w rzędzie, na telefonie pod dwoma
+   przyciskami (kreska bieżącej grubości, kółko bieżącej barwy) - inaczej
+   dolny rząd zajmowałby trzy linie i spychał kartkę w dół. */
+.hw-editor .hw-narrow-only {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .hw-editor .hw-wide-only {
+    display: none;
+  }
+
+  .hw-editor .hw-narrow-only {
+    display: inline-flex;
+  }
+
+  /* Telefon: ciaśniej i bez kresek oddzielających (przy zawijaniu zostawały
+     na końcach linii) - górny rząd w dwóch liniach, dolny w jednej. */
+  .hw-bars .editor-toolbar {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .hw-bars .toolbar-sep {
+    display: none;
+  }
+}
+
+/* Szeroki pełny ekran: oba rzędy w jednej linii, więcej miejsca na kartkę. */
+@media (min-width: 1600px) {
+  .hw-fullscreen .hw-bars {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .hw-fullscreen .hw-bars > .hw-toolbar:first-child {
+    flex: 0 0 auto;
+  }
+
+  .hw-fullscreen .hw-bars > .hw-context {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
 
 .hw-context-spacer {
@@ -3225,15 +3468,10 @@ span.hw-dock-label {
   font-size: 12px;
 }
 
-/* Grubość: krótka kreska tej grubości obok liczby. */
-.hw-width {
-  gap: 6px;
-  min-width: 48px;
-}
-
+/* Grubość: sama kreska tej grubości (liczba jest w podpowiedzi). */
 .hw-width-line {
   display: inline-block;
-  width: 14px;
+  width: 18px;
   border-radius: 99px;
   background: currentColor;
 }

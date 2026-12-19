@@ -26,7 +26,7 @@ import {
   buildHandwritingNoteContent,
   parseExistingHandwritingDocument,
 } from "@/lib/handwriting-note";
-import { libraryReturn } from "@/lib/library-return";
+import { freshNoteHref, libraryReturn } from "@/lib/library-return";
 import {
   buildCodeNoteContent,
   parseCodeNote,
@@ -247,7 +247,7 @@ export async function saveTextNote(_previous: Result, data: FormData): Promise<R
   if (!isAutosave(data)) revalidatePath(`/note/${noteId}`);
 
   if (!existingId && !isAutosave(data)) {
-    redirect(`/note/${noteId}`);
+    redirect(freshNoteHref(noteId!, data.get("back")));
   }
 
   return {
@@ -391,7 +391,7 @@ export async function saveMindMapNote(_previous: Result, data: FormData): Promis
 
   revalidatePath("/library");
   if (!isAutosave(data)) revalidatePath(`/note/${noteId}`);
-  if (!existingId && !isAutosave(data)) redirect(`/note/${noteId}`);
+  if (!existingId && !isAutosave(data)) redirect(freshNoteHref(noteId!, data.get("back")));
 
   return {
     success:
@@ -522,7 +522,7 @@ export async function saveHandwritingNote(_previous: Result, data: FormData): Pr
 
   revalidatePath("/library");
   if (!isAutosave(data)) revalidatePath(`/note/${noteId}`);
-  if (!existingId && !isAutosave(data)) redirect(`/note/${noteId}`);
+  if (!existingId && !isAutosave(data)) redirect(freshNoteHref(noteId!, data.get("back")));
 
   return {
     success:
@@ -644,7 +644,7 @@ export async function saveCodeNote(_previous: Result, data: FormData): Promise<R
   revalidatePath("/library");
   if (!isAutosave(data)) revalidatePath(`/note/${noteId}`);
 
-  if (!existingId && !isAutosave(data)) redirect(`/note/${noteId}`);
+  if (!existingId && !isAutosave(data)) redirect(freshNoteHref(noteId!, data.get("back")));
 
   return {
     success:

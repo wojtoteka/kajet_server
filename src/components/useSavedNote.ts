@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNoteSync } from "@/components/NoteSync";
+import { freshNoteHref } from "@/lib/library-return";
 
 /**
  * Trzyma to, co o notatce wie serwer: jej identyfikator i ostatnią wersję.
@@ -43,7 +44,10 @@ export function useSavedNote({
       known.current.noteId = known.current.noteId ?? fresh;
       if (!addressed.current) {
         addressed.current = true;
-        window.history.replaceState(null, "", `/note/${fresh}`);
+        // `back` ze strony nowej notatki jedzie dalej - „Wróć do listy" ma
+        // prowadzić tam, skąd się przyszło (library-return.ts).
+        const back = new URLSearchParams(window.location.search).get("back");
+        window.history.replaceState(null, "", freshNoteHref(fresh, back ?? undefined));
       }
     }
     /*

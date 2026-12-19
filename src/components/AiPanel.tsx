@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { freshNoteHref } from "@/lib/library-return";
 import { Icon } from "@/components/Icon";
 import { useWords } from "@/components/LanguageProvider";
 import { useNoteSync } from "@/components/NoteSync";
@@ -127,8 +128,12 @@ export function AiPanel({
         // Notatka powstała dopiero teraz, a strona „nowa notatka" nie ma z
         // czego pokazać jej treści. Przechodzimy na stronę notatki - tam jest
         // i świeży tekst, i historia rozmowy.
-        if (wasNew.current) router.replace(`/note/${result.noteId}`);
-        else router.refresh();
+        if (wasNew.current) {
+          const back = new URLSearchParams(window.location.search).get("back");
+          router.replace(freshNoteHref(result.noteId, back ?? undefined));
+        } else {
+          router.refresh();
+        }
       }
       if (turns !== null) setTurns(await historyAction(id));
     } finally {

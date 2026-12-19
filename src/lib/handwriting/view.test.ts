@@ -103,6 +103,21 @@ describe("granice przesuwania", () => {
     const bottom = clampView({ x: 0, y: -99999, zoom: 1 }, layout, 1000, 800);
     expect(bottom.y).toBe(800 - 400 - layout.height);
   });
+
+  it("na pełnym ekranie kartka jeździ też w bok, aż brzeg dojdzie do połowy ekranu", () => {
+    // Kartka na całą szerokość: bez trybu swobodnego nie ruszy się w bok.
+    const zoom = 1920 / 595;
+    expect(clampView({ x: 300, y: 0, zoom }, layout, 1920, 1000).x).toBeCloseTo(0, 6);
+    expect(clampView({ x: 300, y: 0, zoom }, layout, 1920, 1000, true).x).toBe(300);
+    expect(clampView({ x: -300, y: 0, zoom }, layout, 1920, 1000, true).x).toBe(-300);
+    // Dalej nie: lewy brzeg najwyżej na środku, prawy najwyżej na środku.
+    expect(clampView({ x: 5000, y: 0, zoom }, layout, 1920, 1000, true).x).toBe(960);
+    expect(clampView({ x: -9999, y: 0, zoom }, layout, 1920, 1000, true).x).toBeCloseTo(960 - 595 * zoom, 6);
+    // Wąska kartka też nie wraca sama na środek.
+    expect(clampView({ x: 40, y: 0, zoom: 1 }, layout, 1200, 800, true).x).toBe(40);
+    // Pion bez zmian.
+    expect(clampView({ x: 0, y: 5000, zoom: 1 }, layout, 1000, 800, true).y).toBe(400);
+  });
 });
 
 describe("bieżąca strona", () => {

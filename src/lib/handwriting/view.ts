@@ -97,28 +97,47 @@ export function zoomAround(view: View, factor: number, fx: number, fy: number): 
   };
 }
 
+/** Zakres przesunięcia w jednej osi: brzeg treści dochodzi najdalej do połowy ramki. */
+function slide(position: number, content: number, frame: number): number {
+  const slack = frame / 2;
+  const highest = slack;
+  const lowest = Math.min(highest, frame - slack - content);
+  return Math.min(highest, Math.max(lowest, position));
+}
+
 /**
  * Pilnuje, żeby kartki nie odjechały całkiem z ramki (DeskBounds w aplikacji).
- * Pulpit nie szerszy od ramki stoi na środku; szerszy da się przesuwać, ale jego
- * brzeg nie odchodzi od brzegu ramki dalej niż na DESK_MARGIN. W pionie
- * zostaje zawsze co najmniej połowa ramki z kartką.
+ *
+ * Zwykle (`free` wyłączone) w poziomie tylko tyle, ile trzeba: pulpit nie
+ * szerszy od ramki stoi na środku i jeździ wyłącznie góra-dół; szerszy
+ * (przybliżony) da się przesuwać, ale jego brzeg nie odchodzi od brzegu ramki
+ * dalej niż na DESK_MARGIN.
+ *
+ * Na pełnym ekranie (`free`) kartka jeździ jak po tablicy w Whiteboard: także
+ * w prawo i w lewo, aż jej brzeg dojdzie do połowy ekranu. W pionie zawsze
+ * zostaje co najmniej połowa ramki z kartką.
  */
-export function clampView(view: View, layout: DeskLayout, frameWidth: number, frameHeight: number): View {
+export function clampView(
+  view: View,
+  layout: DeskLayout,
+  frameWidth: number,
+  frameHeight: number,
+  free = false,
+): View {
   const zoom = clampZoom(view.zoom);
   const contentWidth = layout.width * zoom;
   const contentHeight = layout.height * zoom;
 
   let x = view.x;
-  if (contentWidth <= frameWidth + 0.5) {
+  if (free) {
+    x = slide(x, contentWidth, frameWidth);
+  } else if (contentWidth <= frameWidth + 0.5) {
     x = (frameWidth - contentWidth) / 2;
   } else {
     x = Math.min(DESK_MARGIN, Math.max(frameWidth - contentWidth - DESK_MARGIN, x));
   }
 
-  const slack = frameHeight / 2;
-  const highest = slack;
-  const lowest = Math.min(highest, frameHeight - slack - contentHeight);
-  const y = Math.min(highest, Math.max(lowest, view.y));
+  const y = slide(view.y, contentHeight, frameHeight);
   return { x, y, zoom };
 }
 

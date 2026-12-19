@@ -1,5 +1,6 @@
 "use client";
 
+import { BackField } from "@/components/BackField";
 import { NewNoteFolderField } from "@/components/NewNoteFolderField";
 import type { NewNoteFolder } from "@/lib/new-note-folder";
 import {
@@ -49,6 +50,7 @@ import {
 } from "@/lib/shapes";
 import { MAX_CUSTOM_COLORS, readPalette, savePalette } from "@/lib/palette";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MenuHeading, ToolbarMenu } from "@/components/ToolbarMenu";
 import { Icon, type IconName } from "@/components/Icon";
 import { useWords } from "@/components/LanguageProvider";
 import {
@@ -449,17 +451,31 @@ function selectedSummary(words: Words, count: number): string {
   return words.selectedCount.replace("{n}", String(count));
 }
 
-/** Grubość na pasku: liczba i kreska tej grubości, żeby było widać, co się wybiera. */
-function WidthButton({ value, on, onPick }: { value: number; on: boolean; onPick: () => void }) {
+/**
+ * Grubość na pasku: sama kreska tej grubości - co się wybiera, widać od razu,
+ * a liczba jest w podpowiedzi.
+ */
+function WidthButton({
+  value,
+  label,
+  on,
+  onPick,
+}: {
+  value: number;
+  label: string;
+  on: boolean;
+  onPick: () => void;
+}) {
   return (
     <button
       type="button"
-      className={`compact hw-width${on ? " on" : ""}`}
+      className={`compact icon-only hw-width${on ? " on" : ""}`}
+      title={label}
+      aria-label={label}
       aria-pressed={on}
       onClick={onPick}
     >
       <span className="hw-width-line" style={{ height: Math.max(1, Math.min(14, value)) }} />
-      {value}
     </button>
   );
 }
@@ -584,9 +600,7 @@ export function HandwritingEditor({
     if (saved.length > 0) setCustomColors(saved);
   }, []);
 
-  // Nazwa załącznika wybrana w spisie do wstawienia oraz zdjęcie zaznaczone
-  // już na stronie (to drugie można przesuwać i skalować).
-  const [pickedImage, setPickedImage] = useState<string | null>(null);
+  // Zdjęcie zaznaczone na stronie - można je przesuwać i skalować.
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
   // Kształty: co się rysuje i co jest wzięte do poprawek.
@@ -639,6 +653,18 @@ export function HandwritingEditor({
   const manualZoom = useRef(false);
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRef = useRef(fullscreen);
+  /**
+   * Granice kadru. Na pełnym ekranie kartkę wolno przesuwać też w bok (jak
+   * tablicę w Whiteboard); poza nim jeździ tylko w pionie, chyba że jest
+   * przybliżona ponad szerokość ramki. Wyjście z pełnego ekranu i tak
+   * dopasowuje kartkę na nowo (pomiar ramki niżej), więc boczne przesunięcie
+   * znika razem z pełnym ekranem.
+   */
+  const clampFor = useCallback(
+    (next: View, desk: DeskLayout, width: number, height: number) =>
+      clampView(next, desk, width, height, fullscreenRef.current),
+    [],
+  );
   fullscreenRef.current = fullscreen;
   const browserFullscreen = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -659,9 +685,9 @@ export function HandwritingEditor({
   const moveView = useCallback(
     (next: View) => {
       const size = frameSizeRef.current;
-      setView(clampView(next, layoutRef.current, size.width, size.height));
+      setView(clampFor(next, layoutRef.current, size.width, size.height));
     },
-    [setView],
+    [setView, clampFor],
   );
 
   useEffect(() => {
@@ -695,12 +721,12 @@ export function HandwritingEditor({
       const desk = layoutRef.current;
       const mode = fullscreenRef.current ? SCREEN_FIT : PAGE_FIT;
       if (!current) {
-        setView(clampView(fitWidthView(desk, width, 0, mode), desk, width, height));
+        setView(clampFor(fitWidthView(desk, width, 0, mode), desk, width, height));
         return;
       }
       if (previous.width === width && previous.height === height) return;
       if (manualZoom.current) {
-        setView(clampView(current, desk, width, height));
+        setView(clampFor(current, desk, width, height));
         return;
       }
       // Dopasowanie do nowej szerokości, z tym samym miejscem kartki u góry.
@@ -709,13 +735,13 @@ export function HandwritingEditor({
       // Nad pierwszą stroną zostaje tylko margines trybu: na pełnym ekranie
       // żaden - kartka zaczyna się od razu pod paskiem.
       const y = top < 0 ? mode.margin : -top * zoom;
-      setView(clampView({ zoom, x: (width - desk.width * zoom) / 2, y }, desk, width, height));
+      setView(clampFor({ zoom, x: (width - desk.width * zoom) / 2, y }, desk, width, height));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [setView]);
+  }, [setView, clampFor]);
 
   // Pulpit urósł albo zmalał (doszła strona, ktoś skasował stronę) - kadr
   // zostaje, tylko pilnujemy granic.
@@ -723,9 +749,9 @@ export function HandwritingEditor({
     const current = viewRef.current;
     if (!current) return;
     const size = frameSizeRef.current;
-    const clamped = clampView(current, layout, size.width, size.height);
+    const clamped = clampFor(current, layout, size.width, size.height);
     if (clamped.x !== current.x || clamped.y !== current.y) setView(clamped);
-  }, [layout, setView]);
+  }, [layout, setView, clampFor]);
 
   const zoomBy = useCallback(
     (factor: number, at?: Point) => {
@@ -848,7 +874,7 @@ export function HandwritingEditor({
         dy = 0;
       }
       const size = frameSizeRef.current;
-      const next = clampView(
+      const next = clampFor(
         { ...current, x: current.x - dx, y: current.y - dy },
         layoutRef.current,
         size.width,
@@ -862,7 +888,7 @@ export function HandwritingEditor({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [zoomBy, setView]);
+  }, [zoomBy, setView, clampFor]);
 
   // --- Zapis i edycja na żywo ---
 
@@ -1456,7 +1482,6 @@ export function HandwritingEditor({
     addToPage(page.id, (current) => ({ ...current, images: [...(current.images ?? []), image] }));
     setTool("select");
     setSelectedImage(image.id);
-    setPickedImage(asset);
   }
 
   function patchImage(pageId: string, id: string, patch: Partial<Image>) {
@@ -2572,6 +2597,122 @@ export function HandwritingEditor({
     />
   );
 
+  // --- Kawałki paska używane w dwóch miejscach: w rzędzie na szerokim
+  // ekranie i w menu na telefonie ---
+
+  const currentWidth = tool === "highlighter" ? pen.highlighterWidth : pen.penWidth;
+  const widthButtons = (tool === "highlighter" ? HIGHLIGHTER_WIDTHS : PEN_WIDTHS).map((value) => (
+    <WidthButton
+      key={value}
+      value={value}
+      label={`${words.widthWord} ${value}`}
+      on={currentWidth === value}
+      onPick={() => updatePen(tool === "highlighter" ? { highlighterWidth: value } : { penWidth: value })}
+    />
+  ));
+
+  const colourSwatches = (
+    <>
+      {penColours(words).map((entry) => {
+        const active = activeSlot == null && color === entry.color;
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            className={`ink-swatch${active ? " active" : ""}`}
+            title={entry.label}
+            aria-label={entry.label}
+            aria-pressed={active}
+            onClick={() => {
+              setColor(entry.color);
+              setActiveSlot(null);
+              if (activeText && entry.id !== "highlighter") {
+                // Barwa z paska maluje edytowane pole.
+                patchText(activeText, {
+                  color: entry.color === DEFAULT_INK_COLOR && darkTheme ? DARK_INK_COLOR : entry.color,
+                });
+                focusText();
+                return;
+              }
+              if (entry.id === "highlighter") chooseTool("highlighter");
+            }}
+            style={{ background: displayInkColor(entry.color) }}
+          />
+        );
+      })}
+
+      {/*
+        Własne kolory. Klucz idzie z miejsca w rzędzie, nie z barwy:
+        dwa sloty wolno pomalować tak samo.
+      */}
+      {customColors.map((entry, index) => (
+        <button
+          key={index}
+          type="button"
+          className={`ink-swatch${activeSlot === index ? " active" : ""}`}
+          title={ownColourSlotHint(words, index + 1)}
+          aria-label={ownColourSlot(words, index + 1)}
+          aria-pressed={activeSlot === index}
+          onClick={() => {
+            setColor(entry);
+            setActiveSlot(index);
+          }}
+          style={{ background: displayInkColor(entry) }}
+        />
+      ))}
+    </>
+  );
+
+  const ownColourControls = (
+    <>
+      <MenuHeading>{words.ownInkColour}</MenuHeading>
+      <div className="toolbar-menu-row">
+        <label
+          className="small hw-inline-field"
+          title={activeSlot == null ? words.pickOwnColourNewSlot : changeOwnColour(words, activeSlot + 1)}
+        >
+          <input
+            type="color"
+            aria-label={words.ownInkColour}
+            value={hexFromArgb(color, "#23211d")}
+            onChange={(event) => pickCustomColor(event.target.value)}
+            className="hw-color-input"
+          />
+          {activeSlot == null ? words.pickOwnColourNewSlot : changeOwnColour(words, activeSlot + 1)}
+        </label>
+      </div>
+      <button
+        type="button"
+        className="compact menu-item"
+        title={
+          customColors.length >= MAX_CUSTOM_COLORS
+            ? tooManyOwnColours(words, MAX_CUSTOM_COLORS)
+            : words.addOwnColour
+        }
+        disabled={customColors.length >= MAX_CUSTOM_COLORS}
+        onClick={addColorSlot}
+      >
+        <Icon name="add" size={18} />
+        {words.addOwnColour}
+      </button>
+      <span className="toolbar-menu-sep" />
+      <label className="small hw-inline-field hw-opacity" title={words.strokeOpacity}>
+        <Icon name="opacity" size={18} />
+        {words.strokeOpacity}
+        <input
+          type="range"
+          min={10}
+          max={100}
+          step={5}
+          aria-label={words.strokeOpacity}
+          value={Math.round((opacityOf(color) || 1) * 100)}
+          onChange={(event) => pickOpacity(Number(event.target.value))}
+        />
+        <span className="hw-opacity-value">{Math.round((opacityOf(color) || 1) * 100)}%</span>
+      </label>
+    </>
+  );
+
   return (
     <form
       ref={rootRef}
@@ -2587,6 +2728,7 @@ export function HandwritingEditor({
         <input type="hidden" name="baseVersion" value={String(baseVersion)} />
       ) : null}
       <input type="hidden" name="liveClient" value={live.clientId} />
+      <BackField />
       <input type="hidden" name="handwritingJson" value={payload} />
 
       {fullscreen ? (
@@ -2619,514 +2761,78 @@ export function HandwritingEditor({
       )}
 
       {/*
-        Pasek w dwóch rzędach. Górny jest zawsze ten sam: narzędzia, cofnij,
-        barwy. Dolny zmienia się z narzędziem (rodzaj pióra i grubość, tryb
-        i rozmiar gumki, rodzaj kształtu), a z prawej trzyma strony i zdjęcia.
+        Pasek w dwóch rzędach, bez przewijania w bok - gdy brakuje miejsca,
+        rząd się zawija. Górny jest zawsze ten sam: narzędzia, cofnij, a z
+        prawej zdjęcia i strona (tło, nowa strona, czyszczenie) schowane pod
+        jednym przyciskiem. Dolny pokazuje tylko to, czego potrzebuje
+        wybrane narzędzie: rodzaj pióra, grubość i barwy, tryb gumki, krój
+        pola tekstowego. Rzadkie rzeczy (własna barwa, krycie) są w menu.
+        Na szerokim pełnym ekranie oba rzędy stoją w jednej linii.
       */}
-      <div className="editor-toolbar hw-toolbar" role="toolbar" aria-label={words.handwritingToolbar}>
-        {(
-          [
-            ["pen", words.toolMarker, "stylus", "P"],
-            ["highlighter", words.toolHighlighter, "ink_highlighter", "M"],
-            ["eraser", words.toolEraser, "ink_eraser", "E"],
-            ["lasso", words.toolLasso, "lasso_select", "L"],
-            ["text", words.toolText, "text_fields", "T"],
-            ["shapes", words.toolShapes, "shapes", "S"],
-            ["select", words.toolPointer, "arrow_selector_tool", "V"],
-            ["hand", words.toolHand, "pan_tool", "H"],
-          ] as const
-        ).map(([id, label, icon, key]) => (
+      <div className="hw-bars">
+        <div className="editor-toolbar hw-toolbar" role="toolbar" aria-label={words.handwritingToolbar}>
+          {(
+            [
+              ["pen", words.toolMarker, "stylus", "P"],
+              ["highlighter", words.toolHighlighter, "ink_highlighter", "M"],
+              ["eraser", words.toolEraser, "ink_eraser", "E"],
+              ["lasso", words.toolLasso, "lasso_select", "L"],
+              ["text", words.toolText, "text_fields", "T"],
+              ["shapes", words.toolShapes, "shapes", "S"],
+              ["select", words.toolPointer, "arrow_selector_tool", "V"],
+              ["hand", words.toolHand, "pan_tool", "H"],
+            ] as const
+          ).map(([id, label, icon, key]) => (
+            <button
+              key={id}
+              type="button"
+              className={`compact icon-only${tool === id ? " on" : ""}`}
+              title={`${label} (${key})`}
+              aria-label={label}
+              aria-pressed={tool === id}
+              onClick={() => chooseTool(id)}
+            >
+              <Icon name={icon} filled={tool === id} />
+            </button>
+          ))}
+          <span className="toolbar-sep" />
           <button
-            key={id}
             type="button"
-            className={`compact icon-only${tool === id ? " on" : ""}`}
-            title={`${label} (${key})`}
-            aria-label={label}
-            aria-pressed={tool === id}
-            onClick={() => chooseTool(id)}
+            className="compact icon-only"
+            title={`${words.undoLastThing} (Ctrl+Z)`}
+            aria-label={words.undoLastThing}
+            disabled={!historyState.undo}
+            onClick={undo}
           >
-            <Icon name={icon} filled={tool === id} />
+            <Icon name="undo" />
           </button>
-        ))}
-        <span className="toolbar-sep" />
-        <button
-          type="button"
-          className="compact icon-only"
-          title={`${words.undoLastThing} (Ctrl+Z)`}
-          aria-label={words.undoLastThing}
-          disabled={!historyState.undo}
-          onClick={undo}
-        >
-          <Icon name="undo" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only"
-          title={`${words.redoWord} (Ctrl+Shift+Z)`}
-          aria-label={words.redoWord}
-          disabled={!historyState.redo}
-          onClick={redo}
-        >
-          <Icon name="redo" />
-        </button>
-        {touchScreen ? (
           <button
             type="button"
-            className={`compact icon-only${fingerPans ? " on" : ""}`}
-            title={fingerPans ? words.fingerPans : words.fingerDraws}
-            aria-label={fingerPans ? words.fingerPans : words.fingerDraws}
-            aria-pressed={fingerPans}
-            onClick={toggleFinger}
+            className="compact icon-only"
+            title={`${words.redoWord} (Ctrl+Shift+Z)`}
+            aria-label={words.redoWord}
+            disabled={!historyState.redo}
+            onClick={redo}
           >
-            <Icon name="touch_app" filled={fingerPans} />
+            <Icon name="redo" />
           </button>
-        ) : null}
-
-        <span className="toolbar-sep" />
-
-        {penColours(words).map((entry) => {
-          const active = activeSlot == null && color === entry.color;
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              className={`ink-swatch${active ? " active" : ""}`}
-              title={entry.label}
-              aria-label={entry.label}
-              aria-pressed={active}
-              onClick={() => {
-                setColor(entry.color);
-                setActiveSlot(null);
-                if (activeText && entry.id !== "highlighter") {
-                  // Barwa z paska maluje edytowane pole.
-                  patchText(activeText, { color: entry.color === DEFAULT_INK_COLOR && darkTheme ? DARK_INK_COLOR : entry.color });
-                  focusText();
-                  return;
-                }
-                if (entry.id === "highlighter") chooseTool("highlighter");
-                else if (tool === "eraser" || tool === "hand" || tool === "select") chooseTool("pen");
-              }}
-              style={{ background: displayInkColor(entry.color) }}
-            />
-          );
-        })}
-
-        {/*
-          Własne kolory. Klucz idzie z miejsca w rzędzie, nie z barwy: dwa
-          sloty wolno pomalować tak samo.
-        */}
-        {customColors.map((entry, index) => (
-          <button
-            key={index}
-            type="button"
-            className={`ink-swatch${activeSlot === index ? " active" : ""}`}
-            title={ownColourSlotHint(words, index + 1)}
-            aria-label={ownColourSlot(words, index + 1)}
-            aria-pressed={activeSlot === index}
-            onClick={() => {
-              setColor(entry);
-              setActiveSlot(index);
-              if (tool === "eraser" || tool === "hand" || tool === "select") chooseTool("pen");
-            }}
-            style={{ background: displayInkColor(entry) }}
-          />
-        ))}
-
-        <button
-          type="button"
-          className="ink-swatch blank"
-          title={
-            customColors.length >= MAX_CUSTOM_COLORS
-              ? tooManyOwnColours(words, MAX_CUSTOM_COLORS)
-              : words.addOwnColour
-          }
-          aria-label={words.addOwnColour}
-          disabled={customColors.length >= MAX_CUSTOM_COLORS}
-          onClick={addColorSlot}
-        >
-          <Icon name="add" size={16} />
-        </button>
-
-        <label
-          className="small hw-inline-field"
-          title={activeSlot == null ? words.pickOwnColourNewSlot : changeOwnColour(words, activeSlot + 1)}
-        >
-          <Icon name="palette" size={18} />
-          <input
-            type="color"
-            aria-label={words.ownInkColour}
-            value={hexFromArgb(color, "#23211d")}
-            onChange={(event) => pickCustomColor(event.target.value)}
-            className="hw-color-input"
-          />
-        </label>
-
-        <label className="small hw-inline-field" title={words.strokeOpacity}>
-          <Icon name="opacity" size={18} />
-          <input
-            type="range"
-            min={10}
-            max={100}
-            step={5}
-            aria-label={words.strokeOpacity}
-            value={Math.round((opacityOf(color) || 1) * 100)}
-            onChange={(event) => pickOpacity(Number(event.target.value))}
-            style={{ width: 84 }}
-          />
-        </label>
-
-        <span className="hw-context-spacer" />
-
-        <label className="small hw-inline-field" title={words.backgroundWord}>
-          <Icon name="grid_on" size={18} />
-          <select
-            aria-label={words.backgroundWord}
-            value={background}
-            onChange={(event) => setBackground(event.target.value)}
-            className="hw-select"
-          >
-            <option value="plain">{words.bgPlain}</option>
-            <option value="lined">{words.bgLined}</option>
-            <option value="grid">{words.bgGrid}</option>
-            <option value="dots">{words.bgDots}</option>
-            <option value="stave">{words.bgStave}</option>
-          </select>
-        </label>
-        <button type="button" className="compact" onClick={addPage} title={words.addPageHint}>
-          <Icon name="note_add" size={18} />
-          {words.pageButton}
-        </button>
-        <button
-          type="button"
-          className="compact icon-only danger"
-          title={words.clearPage}
-          aria-label={words.clearPage}
-          onClick={() => setAskingClear(pages[pageNow()]?.id ?? null)}
-        >
-          <Icon name="delete_sweep" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only danger"
-          title={words.removePage}
-          aria-label={words.removePage}
-          disabled={pages.length <= 1}
-          onClick={() => setAskingRemove(pages[pageNow()]?.id ?? null)}
-        >
-          <Icon name="delete" />
-        </button>
-      </div>
-
-      <div className="editor-toolbar hw-toolbar hw-context" role="toolbar" aria-label={words.toolOptions}>
-        {tool === "pen" || tool === "shapes" ? (
-          <>
-            {tool === "pen"
-              ? (
-                  [
-                    ["pen", words.toolPen, "stylus", "P"],
-                    ["fineliner", words.toolFineliner, "edit", "F"],
-                    ["pencil", words.toolPencil, "draw", "O"],
-                    ["dashed", words.toolDashed, "line_style", "D"],
-                  ] as const
-                ).map(([kind, label, icon, key]) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className={`compact${pen.penKind === kind ? " on" : ""}`}
-                    title={`${label} (${key})`}
-                    aria-pressed={pen.penKind === kind}
-                    onClick={() => choosePen(kind)}
-                  >
-                    <Icon name={icon} size={18} filled={pen.penKind === kind} />
-                    {label}
-                  </button>
-                ))
-              : null}
-            {tool === "shapes" ? (
-              <>
-                {shapeKinds(words).map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={`compact icon-only${shapeKind === entry.id ? " on" : ""}`}
-                    title={entry.label}
-                    aria-label={entry.label}
-                    aria-pressed={shapeKind === entry.id}
-                    onClick={() => setShapeKind(entry.id)}
-                  >
-                    <Icon name={entry.icon} filled={shapeKind === entry.id} />
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={`compact icon-only${shapeFilled ? " on" : ""}`}
-                  title={shapeFilled ? words.shapeFillOff : words.shapeFillOn}
-                  aria-label={shapeFilled ? words.shapeFillOff : words.shapeFillOn}
-                  aria-pressed={shapeFilled}
-                  onClick={() => setShapeFilled((on) => !on)}
-                >
-                  <Icon name="format_color_fill" filled={shapeFilled} />
-                </button>
-                <button
-                  type="button"
-                  className={`compact icon-only${squareLock ? " on" : ""}`}
-                  title={words.shapeSquareLock}
-                  aria-label={words.shapeSquareLock}
-                  aria-pressed={squareLock}
-                  onClick={() => setSquareLock((on) => !on)}
-                >
-                  <Icon name="square_foot" filled={squareLock} />
-                </button>
-                {selectedShape ? (
-                  <button
-                    type="button"
-                    className="compact icon-only danger"
-                    title={`${words.shapeRemove} (Delete)`}
-                    aria-label={words.shapeRemove}
-                    onClick={() => removeShape(selectedShape)}
-                  >
-                    <Icon name="delete" />
-                  </button>
-                ) : null}
-              </>
-            ) : null}
-            <span className="toolbar-sep" />
-            <span className="small hw-context-label">{words.widthWord}</span>
-            {PEN_WIDTHS.map((value) => (
-              <WidthButton
-                key={value}
-                value={value}
-                on={pen.penWidth === value}
-                onPick={() => updatePen({ penWidth: value })}
-              />
-            ))}
-          </>
-        ) : null}
-
-        {tool === "highlighter" ? (
-          <>
-            <span className="small hw-context-label">{words.widthWord}</span>
-            {HIGHLIGHTER_WIDTHS.map((value) => (
-              <WidthButton
-                key={value}
-                value={value}
-                on={pen.highlighterWidth === value}
-                onPick={() => updatePen({ highlighterWidth: value })}
-              />
-            ))}
-          </>
-        ) : null}
-
-        {tool === "eraser" ? (
-          <>
+          {touchScreen ? (
             <button
               type="button"
-              className={`compact${!pen.eraserWhole ? " on" : ""}`}
-              title={words.eraserPartHint}
-              aria-pressed={!pen.eraserWhole}
-              onClick={() => updatePen({ eraserWhole: false })}
+              className={`compact icon-only${fingerPans ? " on" : ""}`}
+              title={fingerPans ? words.fingerPans : words.fingerDraws}
+              aria-label={fingerPans ? words.fingerPans : words.fingerDraws}
+              aria-pressed={fingerPans}
+              onClick={toggleFinger}
             >
-              <Icon name="ink_eraser" size={18} filled={!pen.eraserWhole} />
-              {words.eraserPart}
+              <Icon name="touch_app" filled={fingerPans} />
             </button>
-            <button
-              type="button"
-              className={`compact${pen.eraserWhole ? " on" : ""}`}
-              title={words.eraserWholeHint}
-              aria-pressed={pen.eraserWhole}
-              onClick={() => updatePen({ eraserWhole: true })}
-            >
-              <Icon name="gesture" size={18} filled={pen.eraserWhole} />
-              {words.eraserWhole}
-            </button>
-            <span className="toolbar-sep" />
-            <span className="small hw-context-label">{words.sizeWord}</span>
-            {ERASER_RADII.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`compact icon-only${pen.eraserRadius === value ? " on" : ""}`}
-                title={`${words.sizeWord} ${value}`}
-                aria-label={`${words.sizeWord} ${value}`}
-                aria-pressed={pen.eraserRadius === value}
-                onClick={() => updatePen({ eraserRadius: value })}
-              >
-                <span className="hw-eraser-dot" style={{ width: 4 + value / 2, height: 4 + value / 2 }} />
-              </button>
-            ))}
-          </>
-        ) : null}
+          ) : null}
 
-        {tool === "lasso" ? (
-          <>
-            <button
-              type="button"
-              className="compact"
-              disabled={!selection}
-              onClick={cutSelection}
-              title={`${words.cutWord} (Ctrl+X)`}
-            >
-              <Icon name="content_cut" size={18} />
-              {words.cutWord}
-            </button>
-            <button
-              type="button"
-              className="compact"
-              disabled={!selection}
-              onClick={() => copySelection()}
-              title={`${words.copyWord} (Ctrl+C)`}
-            >
-              <Icon name="content_copy" size={18} />
-              {words.copyWord}
-            </button>
-            <button
-              type="button"
-              className="compact"
-              disabled={!clipReady}
-              onClick={() => paste()}
-              title={`${words.pasteWord} (Ctrl+V)`}
-            >
-              <Icon name="content_paste" size={18} />
-              {words.pasteWord}
-            </button>
-            <button
-              type="button"
-              className="compact danger"
-              disabled={!selection}
-              onClick={deleteSelection}
-              title={`${words.deleteWord} (Delete)`}
-            >
-              <Icon name="delete" size={18} />
-              {words.deleteWord}
-            </button>
-            <span className="small hw-context-label">
-              {selection ? selectedSummary(words, pickedCount(selection)) : words.lassoHint}
-            </span>
-          </>
-        ) : null}
+          <span className="hw-context-spacer" />
 
-        {tool === "text" ? (
-          <>
-            <select
-              aria-label={words.fontLabel}
-              title={words.fontLabel}
-              value={textStyle.font}
-              onChange={(event) => styleText({ font: event.target.value })}
-              className="hw-select"
-            >
-              <option value="body">{words.fontBody}</option>
-              <option value="heading">{words.fontHeading}</option>
-              <option value="mono">{words.fontMono}</option>
-            </select>
-            <button
-              type="button"
-              className="compact icon-only"
-              title={words.smallerTextWord}
-              aria-label={words.smallerTextWord}
-              onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, -1) })}
-            >
-              <Icon name="text_decrease" />
-            </button>
-            <span className="small hw-dock-label" aria-label={words.textSizeLabel}>
-              {textStyle.fontSize}
-            </span>
-            <button
-              type="button"
-              className="compact icon-only"
-              title={words.largerTextWord}
-              aria-label={words.largerTextWord}
-              onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, 1) })}
-            >
-              <Icon name="text_increase" />
-            </button>
-            <span className="toolbar-sep" />
-            {(
-              [
-                ["bold", words.bold, "format_bold"],
-                ["italic", words.italic, "format_italic"],
-                ["underline", words.underline, "format_underlined"],
-              ] as const
-            ).map(([key, label, icon]) => (
-              <button
-                key={key}
-                type="button"
-                className={`compact icon-only${textStyle[key] ? " on" : ""}`}
-                title={label}
-                aria-label={label}
-                aria-pressed={textStyle[key]}
-                onClick={() => styleText({ [key]: !textStyle[key] })}
-              >
-                <Icon name={icon} />
-              </button>
-            ))}
-            <span className="toolbar-sep" />
-            {(
-              [
-                ["left", words.alignLeft, "format_align_left"],
-                ["center", words.alignCentre, "format_align_center"],
-                ["right", words.alignRight, "format_align_right"],
-              ] as const
-            ).map(([key, label, icon]) => (
-              <button
-                key={key}
-                type="button"
-                className={`compact icon-only${textStyle.align === key ? " on" : ""}`}
-                title={label}
-                aria-label={label}
-                aria-pressed={textStyle.align === key}
-                onClick={() => styleText({ align: key })}
-              >
-                <Icon name={icon} />
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`compact icon-only${textStyle.background ? " on" : ""}`}
-              title={words.textBackground}
-              aria-label={words.textBackground}
-              aria-pressed={textStyle.background}
-              onClick={() => styleText({ background: !textStyle.background })}
-            >
-              <Icon name="format_color_fill" filled={textStyle.background} />
-            </button>
-            {activeText ? (
-              <button
-                type="button"
-                className="compact icon-only danger"
-                title={words.removeTextBox}
-                aria-label={words.removeTextBox}
-                onClick={removeActiveText}
-              >
-                <Icon name="delete" />
-              </button>
-            ) : (
-              <span className="small hw-context-label">{words.textHint}</span>
-            )}
-          </>
-        ) : null}
-
-        {tool === "select" ? (
-          <span className="small hw-context-label">{words.toolPointer}</span>
-        ) : null}
-        {tool === "hand" ? <span className="small hw-context-label">{words.toolHand}</span> : null}
-
-        {selectedImage && tool === "select" ? (
-          <button
-            type="button"
-            className="compact danger icon-only"
-            title={`${words.removeSelectedPhoto} (Delete)`}
-            aria-label={words.removeSelectedPhoto}
-            onClick={() => removeImage(selectedImage)}
-          >
-            <Icon name="hide_image" />
-          </button>
-        ) : null}
-
-        <span className="hw-context-spacer" />
-
-        {/* Zdjęcia: wysłanie prosto z paska i wstawianie tych już wysłanych. */}
-        {uploadAction ? (
-          <>
+          {/* Zdjęcia: wysłanie prosto z paska i wstawianie tych już wysłanych. */}
+          {uploadAction ? (
             <input
               ref={fileRef}
               type="file"
@@ -3135,84 +2841,505 @@ export function HandwritingEditor({
               style={{ display: "none" }}
               onChange={onPickFile}
             />
-            <button
-              type="button"
-              className="compact"
-              disabled={!saved.noteId || uploading}
-              title={saved.noteId ? words.uploadAndPlace : words.drawSomethingFirst}
-              onClick={() => fileRef.current?.click()}
+          ) : null}
+          {uploadAction || (saved.noteId && pictures.length > 0) ? (
+            <ToolbarMenu
+              label={words.photoMenu}
+              icon={uploading ? "hourglass_top" : "add_photo_alternate"}
+              text={<span className="hw-long">{uploading ? words.uploadingWord : words.photoWord}</span>}
+              className="hw-photo-menu"
             >
-              <Icon name={uploading ? "hourglass_top" : "add_photo_alternate"} size={18} />
-              {uploading ? words.uploadingWord : words.photoWord}
-            </button>
-          </>
-        ) : null}
-        {saved.noteId && pictures.length > 0 ? (
-          <>
-            <select
-              aria-label={words.photoToInsert}
-              value={pickedImage ?? ""}
-              onChange={(event) => setPickedImage(event.target.value || null)}
-              className="hw-select"
-              style={{ maxWidth: 190 }}
-            >
-              <option value="">{words.choosePhoto}</option>
-              {pictures.map((file) => (
-                <option key={file.name} value={file.name}>
-                  {file.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="compact"
-              disabled={!pickedImage}
-              onClick={() => pickedImage && insertImage(pickedImage)}
-            >
-              <Icon name="image" size={18} />
-              {words.insertAgain}
-            </button>
-          </>
-        ) : null}
+              {(close) => (
+                <>
+                  {uploadAction ? (
+                    <button
+                      type="button"
+                      className="compact menu-item"
+                      disabled={!saved.noteId || uploading}
+                      title={saved.noteId ? words.uploadAndPlace : words.drawSomethingFirst}
+                      onClick={() => {
+                        close();
+                        fileRef.current?.click();
+                      }}
+                    >
+                      <Icon name="upload" size={18} />
+                      {words.photoFromDisk}
+                    </button>
+                  ) : null}
+                  {!saved.noteId ? <p className="small toolbar-menu-note">{words.drawSomethingFirst}</p> : null}
+                  {saved.noteId && pictures.length > 0 ? (
+                    <>
+                      <MenuHeading>{words.insertAgain}</MenuHeading>
+                      {pictures.map((file) => (
+                        <button
+                          key={file.name}
+                          type="button"
+                          className="compact menu-item"
+                          title={file.name}
+                          onClick={() => {
+                            close();
+                            insertImage(file.name);
+                          }}
+                        >
+                          <Icon name="image" size={18} />
+                          <span className="menu-item-text">{file.name}</span>
+                        </button>
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              )}
+            </ToolbarMenu>
+          ) : null}
 
-        {askingClear ? (
-          <ConfirmDialog
-            question={words.confirmClearPage}
-            confirmLabel={words.clearPage}
-            danger
-            onCancel={() => {
-              setAskingClear(null);
-              refocus();
-            }}
-            onConfirm={() => {
-              const pageId = askingClear;
-              setAskingClear(null);
-              clearPage(pageId);
-              refocus();
-            }}
-          />
-        ) : null}
-        {askingRemove ? (
-          <ConfirmDialog
-            question={confirmRemovePage(words, pageIndexOf(askingRemove) + 1)}
-            confirmLabel={words.removePage}
-            danger
-            onCancel={() => {
-              setAskingRemove(null);
-              refocus();
-            }}
-            onConfirm={() => {
-              const pageId = askingRemove;
-              setAskingRemove(null);
-              removePage(pageId);
-              refocus();
-            }}
-          />
-        ) : null}
+          <ToolbarMenu
+            label={words.pageMenu}
+            icon="article"
+            text={<span className="hw-long">{words.pageWord}</span>}
+            className="hw-page-menu"
+          >
+            {(close) => (
+              <>
+                <MenuHeading>{words.backgroundWord}</MenuHeading>
+                <div className="toolbar-menu-choices" role="radiogroup" aria-label={words.backgroundWord}>
+                  {(
+                    [
+                      ["plain", words.bgPlain, "crop_square"],
+                      ["lined", words.bgLined, "horizontal_rule"],
+                      ["grid", words.bgGrid, "grid_on"],
+                      ["dots", words.bgDots, "more_vert"],
+                      ["stave", words.bgStave, "music_note"],
+                    ] as const
+                  ).map(([id, label, icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={background === id}
+                      className={`compact menu-item${background === id ? " on" : ""}`}
+                      onClick={() => setBackground(id)}
+                    >
+                      <Icon name={icon} size={18} filled={background === id} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="toolbar-menu-sep" />
+                <button
+                  type="button"
+                  className="compact menu-item"
+                  title={words.addPageHint}
+                  onClick={() => {
+                    close();
+                    addPage();
+                  }}
+                >
+                  <Icon name="note_add" size={18} />
+                  {words.addPageWord}
+                </button>
+                <button
+                  type="button"
+                  className="compact menu-item danger"
+                  onClick={() => {
+                    close();
+                    setAskingClear(pages[pageNow()]?.id ?? null);
+                  }}
+                >
+                  <Icon name="delete_sweep" size={18} />
+                  {words.clearPage}
+                </button>
+                <button
+                  type="button"
+                  className="compact menu-item danger"
+                  disabled={pages.length <= 1}
+                  onClick={() => {
+                    close();
+                    setAskingRemove(pages[pageNow()]?.id ?? null);
+                  }}
+                >
+                  <Icon name="delete" size={18} />
+                  {words.removePage}
+                </button>
+              </>
+            )}
+          </ToolbarMenu>
+        </div>
+
+        <div className="editor-toolbar hw-toolbar hw-context" role="toolbar" aria-label={words.toolOptions}>
+          {tool === "pen"
+            ? (
+                [
+                  ["pen", words.toolPen, "stylus", "P"],
+                  ["fineliner", words.toolFineliner, "edit", "F"],
+                  ["pencil", words.toolPencil, "draw", "O"],
+                  ["dashed", words.toolDashed, "line_style", "D"],
+                ] as const
+              ).map(([kind, label, icon, key]) => (
+                // Wybrany rodzaj ma podpis, pozostałe same ikony - widać, czym
+                // się pisze, a rząd zostaje krótki.
+                <button
+                  key={kind}
+                  type="button"
+                  className={`compact${pen.penKind === kind ? " on" : " icon-only"}`}
+                  title={`${label} (${key})`}
+                  aria-label={label}
+                  aria-pressed={pen.penKind === kind}
+                  onClick={() => choosePen(kind)}
+                >
+                  <Icon name={icon} size={pen.penKind === kind ? 18 : 20} filled={pen.penKind === kind} />
+                  {pen.penKind === kind ? <span className="hw-long">{label}</span> : null}
+                </button>
+              ))
+            : null}
+
+          {tool === "shapes" ? (
+            <>
+              {shapeKinds(words).map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`compact icon-only${shapeKind === entry.id ? " on" : ""}`}
+                  title={entry.label}
+                  aria-label={entry.label}
+                  aria-pressed={shapeKind === entry.id}
+                  onClick={() => setShapeKind(entry.id)}
+                >
+                  <Icon name={entry.icon} filled={shapeKind === entry.id} />
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`compact icon-only${shapeFilled ? " on" : ""}`}
+                title={shapeFilled ? words.shapeFillOff : words.shapeFillOn}
+                aria-label={shapeFilled ? words.shapeFillOff : words.shapeFillOn}
+                aria-pressed={shapeFilled}
+                onClick={() => setShapeFilled((on) => !on)}
+              >
+                <Icon name="format_color_fill" filled={shapeFilled} />
+              </button>
+              <button
+                type="button"
+                className={`compact icon-only${squareLock ? " on" : ""}`}
+                title={words.shapeSquareLock}
+                aria-label={words.shapeSquareLock}
+                aria-pressed={squareLock}
+                onClick={() => setSquareLock((on) => !on)}
+              >
+                <Icon name="square_foot" filled={squareLock} />
+              </button>
+              {selectedShape ? (
+                <button
+                  type="button"
+                  className="compact icon-only danger"
+                  title={`${words.shapeRemove} (Delete)`}
+                  aria-label={words.shapeRemove}
+                  onClick={() => removeShape(selectedShape)}
+                >
+                  <Icon name="delete" />
+                </button>
+              ) : null}
+            </>
+          ) : null}
+
+          {tool === "pen" || tool === "shapes" || tool === "highlighter" ? (
+            <>
+              <span className="toolbar-sep" />
+              <span className="hw-widths hw-wide-only" role="group" aria-label={words.widthWord}>
+                {widthButtons}
+              </span>
+              {/* Telefon: grubości pod jednym przyciskiem z kreską bieżącej grubości. */}
+              <ToolbarMenu
+                label={words.widthWord}
+                className="hw-narrow-only"
+                face={
+                  <span
+                    className="hw-width-line"
+                    style={{ height: Math.max(1, Math.min(14, currentWidth)) }}
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <div className="toolbar-menu-row">{widthButtons}</div>
+              </ToolbarMenu>
+            </>
+          ) : null}
+
+          {tool === "eraser" ? (
+            <>
+              <button
+                type="button"
+                className={`compact${!pen.eraserWhole ? " on" : ""}`}
+                title={words.eraserPartHint}
+                aria-label={words.eraserPart}
+                aria-pressed={!pen.eraserWhole}
+                onClick={() => updatePen({ eraserWhole: false })}
+              >
+                <Icon name="ink_eraser" size={18} filled={!pen.eraserWhole} />
+                <span className="hw-long">{words.eraserPart}</span>
+              </button>
+              <button
+                type="button"
+                className={`compact${pen.eraserWhole ? " on" : ""}`}
+                title={words.eraserWholeHint}
+                aria-label={words.eraserWhole}
+                aria-pressed={pen.eraserWhole}
+                onClick={() => updatePen({ eraserWhole: true })}
+              >
+                <Icon name="gesture" size={18} filled={pen.eraserWhole} />
+                <span className="hw-long">{words.eraserWhole}</span>
+              </button>
+              <span className="toolbar-sep" />
+              {ERASER_RADII.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`compact icon-only${pen.eraserRadius === value ? " on" : ""}`}
+                  title={`${words.sizeWord} ${value}`}
+                  aria-label={`${words.sizeWord} ${value}`}
+                  aria-pressed={pen.eraserRadius === value}
+                  onClick={() => updatePen({ eraserRadius: value })}
+                >
+                  <span className="hw-eraser-dot" style={{ width: 4 + value / 2, height: 4 + value / 2 }} />
+                </button>
+              ))}
+            </>
+          ) : null}
+
+          {tool === "lasso" ? (
+            <>
+              <button
+                type="button"
+                className="compact"
+                disabled={!selection}
+                onClick={cutSelection}
+                title={`${words.cutWord} (Ctrl+X)`}
+                aria-label={words.cutWord}
+              >
+                <Icon name="content_cut" size={18} />
+                <span className="hw-long">{words.cutWord}</span>
+              </button>
+              <button
+                type="button"
+                className="compact"
+                disabled={!selection}
+                onClick={() => copySelection()}
+                title={`${words.copyWord} (Ctrl+C)`}
+                aria-label={words.copyWord}
+              >
+                <Icon name="content_copy" size={18} />
+                <span className="hw-long">{words.copyWord}</span>
+              </button>
+              <button
+                type="button"
+                className="compact"
+                disabled={!clipReady}
+                onClick={() => paste()}
+                title={`${words.pasteWord} (Ctrl+V)`}
+                aria-label={words.pasteWord}
+              >
+                <Icon name="content_paste" size={18} />
+                <span className="hw-long">{words.pasteWord}</span>
+              </button>
+              <button
+                type="button"
+                className="compact danger"
+                disabled={!selection}
+                onClick={deleteSelection}
+                title={`${words.deleteWord} (Delete)`}
+                aria-label={words.deleteWord}
+              >
+                <Icon name="delete" size={18} />
+                <span className="hw-long">{words.deleteWord}</span>
+              </button>
+              <span className="small hw-context-label" title={selection ? undefined : words.lassoHint}>
+                {selection ? selectedSummary(words, pickedCount(selection)) : words.lassoShortHint}
+              </span>
+            </>
+          ) : null}
+
+          {tool === "text" ? (
+            <>
+              <select
+                aria-label={words.fontLabel}
+                title={words.fontLabel}
+                value={textStyle.font}
+                onChange={(event) => styleText({ font: event.target.value })}
+                className="hw-select"
+              >
+                <option value="body">{words.fontBody}</option>
+                <option value="heading">{words.fontHeading}</option>
+                <option value="mono">{words.fontMono}</option>
+              </select>
+              <button
+                type="button"
+                className="compact icon-only"
+                title={words.smallerTextWord}
+                aria-label={words.smallerTextWord}
+                onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, -1) })}
+              >
+                <Icon name="text_decrease" />
+              </button>
+              <span className="small hw-text-size" aria-label={words.textSizeLabel}>
+                {textStyle.fontSize}
+              </span>
+              <button
+                type="button"
+                className="compact icon-only"
+                title={words.largerTextWord}
+                aria-label={words.largerTextWord}
+                onClick={() => styleText({ fontSize: stepIn(TEXT_SIZES, textStyle.fontSize, 1) })}
+              >
+                <Icon name="text_increase" />
+              </button>
+              <span className="toolbar-sep" />
+              {(
+                [
+                  ["bold", words.bold, "format_bold"],
+                  ["italic", words.italic, "format_italic"],
+                  ["underline", words.underline, "format_underlined"],
+                ] as const
+              ).map(([key, label, icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`compact icon-only${textStyle[key] ? " on" : ""}`}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={textStyle[key]}
+                  onClick={() => styleText({ [key]: !textStyle[key] })}
+                >
+                  <Icon name={icon} />
+                </button>
+              ))}
+              <span className="toolbar-sep" />
+              {(
+                [
+                  ["left", words.alignLeft, "format_align_left"],
+                  ["center", words.alignCentre, "format_align_center"],
+                  ["right", words.alignRight, "format_align_right"],
+                ] as const
+              ).map(([key, label, icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`compact icon-only${textStyle.align === key ? " on" : ""}`}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={textStyle.align === key}
+                  onClick={() => styleText({ align: key })}
+                >
+                  <Icon name={icon} />
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`compact icon-only${textStyle.background ? " on" : ""}`}
+                title={words.textBackground}
+                aria-label={words.textBackground}
+                aria-pressed={textStyle.background}
+                onClick={() => styleText({ background: !textStyle.background })}
+              >
+                <Icon name="format_color_fill" filled={textStyle.background} />
+              </button>
+              {activeText ? (
+                <button
+                  type="button"
+                  className="compact icon-only danger"
+                  title={words.removeTextBox}
+                  aria-label={words.removeTextBox}
+                  onClick={removeActiveText}
+                >
+                  <Icon name="delete" />
+                </button>
+              ) : null}
+            </>
+          ) : null}
+
+          {tool === "pen" || tool === "highlighter" || tool === "shapes" || tool === "text" ? (
+            <>
+              <span className="toolbar-sep" />
+              <span className="hw-swatches hw-wide-only" role="group" aria-label={words.inkColourGroup}>
+                {colourSwatches}
+                <ToolbarMenu label={words.colourMenu} icon="palette" panelClassName="hw-colour-panel">
+                  {ownColourControls}
+                </ToolbarMenu>
+              </span>
+              {/* Telefon: barwy pod jednym przyciskiem w bieżącej barwie. */}
+              <ToolbarMenu
+                label={words.inkColourGroup}
+                className="hw-narrow-only"
+                swatch={displayInkColor(color)}
+                panelClassName="hw-colour-panel"
+              >
+                <div className="toolbar-menu-row">{colourSwatches}</div>
+                <span className="toolbar-menu-sep" />
+                {ownColourControls}
+              </ToolbarMenu>
+            </>
+          ) : null}
+
+          {tool === "select" ? (
+            selectedImage ? (
+              <button
+                type="button"
+                className="compact danger"
+                title={`${words.removeSelectedPhoto} (Delete)`}
+                onClick={() => removeImage(selectedImage)}
+              >
+                <Icon name="hide_image" size={18} />
+                {words.removeSelectedPhoto}
+              </button>
+            ) : (
+              <span className="small hw-context-label">{words.toolPointer}</span>
+            )
+          ) : null}
+          {tool === "hand" ? <span className="small hw-context-label">{words.toolHand}</span> : null}
+          {tool === "text" && !activeText ? (
+            <span className="small hw-context-label" title={words.textHint}>
+              {words.textShortHint}
+            </span>
+          ) : null}
+        </div>
       </div>
+
+      {askingClear ? (
+        <ConfirmDialog
+          question={words.confirmClearPage}
+          confirmLabel={words.clearPage}
+          danger
+          onCancel={() => {
+            setAskingClear(null);
+            refocus();
+          }}
+          onConfirm={() => {
+            const pageId = askingClear;
+            setAskingClear(null);
+            clearPage(pageId);
+            refocus();
+          }}
+        />
+      ) : null}
+      {askingRemove ? (
+        <ConfirmDialog
+          question={confirmRemovePage(words, pageIndexOf(askingRemove) + 1)}
+          confirmLabel={words.removePage}
+          danger
+          onCancel={() => {
+            setAskingRemove(null);
+            refocus();
+          }}
+          onConfirm={() => {
+            const pageId = askingRemove;
+            setAskingRemove(null);
+            removePage(pageId);
+            refocus();
+          }}
+        />
+      ) : null}
 
       <div
         ref={frameRef}
+        data-menu-guard=""
         className="hw-frame"
         role="application"
         aria-label={words.handwritingCanvas}
@@ -3485,6 +3612,15 @@ export function HandwritingEditor({
             aria-label={words.nextPage}
           >
             <Icon name="chevron_right" />
+          </button>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={addPage}
+            title={words.addPageHint}
+            aria-label={words.addPageWord}
+          >
+            <Icon name="add" />
           </button>
         </div>
 

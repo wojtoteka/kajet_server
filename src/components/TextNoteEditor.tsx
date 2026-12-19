@@ -1,5 +1,6 @@
 "use client";
 
+import { BackField } from "@/components/BackField";
 import { NewNoteFolderField } from "@/components/NewNoteFolderField";
 import type { NewNoteFolder } from "@/lib/new-note-folder";
 import {
@@ -12,6 +13,7 @@ import {
   useState,
 } from "react";
 import { Icon, type IconName } from "@/components/Icon";
+import { ToolbarMenu } from "@/components/ToolbarMenu";
 import { RichText } from "@/components/RichText";
 import { useWords } from "@/components/LanguageProvider";
 import { noteTally, type Words } from "@/lib/i18n";
@@ -81,6 +83,9 @@ import {
   type TextAppearance,
   type TextBlock,
 } from "@/lib/text-note";
+
+/** Style akapitu w menu stylu - wzajemnie się wykluczają, „Zwykły tekst" zdejmuje każdy. */
+const STYLE_BLOCKS = ["h1", "h2", "h3", "blockquote", "pre"] as const satisfies readonly BlockName[];
 
 /** Blok ze zdjęciem - wyjęty z TextBlock, żeby nie powtarzać jego kształtu. */
 type PhotoBlock = Extract<TextBlock, { kind: "image" }>;
@@ -818,6 +823,40 @@ export function TextNoteEditor({
     );
   }
 
+  /** Pozycja menu stylu: blok akapitu (nagłówek, cytat, blok kodu). */
+  function styleItem(block: BlockName, label: string, icon: IconName, close: () => void) {
+    const on = formats.blocks.has(block);
+    return (
+      <button
+        key={block}
+        type="button"
+        className={`compact menu-item${on ? " on" : ""}`}
+        aria-pressed={on}
+        onMouseDown={keepCaret}
+        onClick={() => {
+          close();
+          command(() => toggleBlock(block));
+        }}
+      >
+        <Icon name={icon} size={18} filled={on} />
+        {label}
+      </button>
+    );
+  }
+
+  // Styl akapitu, w którym stoi kursor - podpis przycisku menu stylu.
+  const styleNow = (() => {
+    const labels: Record<(typeof STYLE_BLOCKS)[number], string> = {
+      h1: words.heading1,
+      h2: words.heading2,
+      h3: words.heading3,
+      blockquote: words.quoteWord,
+      pre: words.codeBlockWord,
+    };
+    const block = STYLE_BLOCKS.find((entry) => formats.blocks.has(entry)) ?? null;
+    return { block, label: block ? labels[block] : words.plainText };
+  })();
+
   return (
     <form
       ref={formRef}
@@ -833,6 +872,7 @@ export function TextNoteEditor({
         <input type="hidden" name="baseVersion" value={String(baseVersion)} />
       ) : null}
       <input type="hidden" name="liveClient" value={live.clientId} />
+      <BackField />
       <input type="hidden" name="font" value={font} />
       <input type="hidden" name="fontSize" value={String(fontSize)} />
       <input type="hidden" name="textColor" value={String(textColor)} />
@@ -862,269 +902,335 @@ export function TextNoteEditor({
         Pasek na ikonach z fonts.google.com/icons - tak samo jak w mapie myśli
         i w notatce odręcznej. Przyciski działają na zaznaczeniu i podświetlają
         się, gdy kursor stoi w takim właśnie kawałku tekstu.
+
+        Na wierzchu jest to, czego używa się co chwilę (pogrubienie, listy,
+        wyrównanie). Styl akapitu, wstawianie i wygląd całej notatki siedzą
+        w rozwijanych menu - pasek mieści się w jednym rzędzie i nie trzeba go
+        przewijać w bok. Menu też nie zabierają kursora z notatki.
       */}
       <div className="editor-toolbar" role="toolbar" aria-label={words.textLookToolbar}>
-        {blockButton("h1", words.heading1, "format_h1")}
-        {blockButton("h2", words.heading2, "format_h2")}
-        {blockButton("h3", words.heading3, "format_h3")}
+        <ToolbarMenu label={words.styleMenu} text={styleNow.label} keepCaret className="text-style-menu">
+          {(close) => (
+            <>
+              <button
+                type="button"
+                className={`compact menu-item${styleNow.block === null ? " on" : ""}`}
+                aria-pressed={styleNow.block === null}
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  command(() => {
+                    for (const block of STYLE_BLOCKS) if (formats.blocks.has(block)) toggleBlock(block);
+                  });
+                }}
+              >
+                <Icon name="text_fields" size={18} />
+                {words.plainText}
+              </button>
+              {styleItem("h1", words.heading1, "format_h1", close)}
+              {styleItem("h2", words.heading2, "format_h2", close)}
+              {styleItem("h3", words.heading3, "format_h3", close)}
+              {styleItem("blockquote", words.quoteWord, "format_quote", close)}
+              {styleItem("pre", words.codeBlockWord, "data_object", close)}
+            </>
+          )}
+        </ToolbarMenu>
 
         <span className="toolbar-sep" />
 
         {/* Skrót przy podpisie przycisku - widać go po najechaniu, czyli
             dokładnie wtedy, gdy człowiek szuka tej właśnie rzeczy. */}
-        {markButton("bold", `${words.bold} (Ctrl+B)`, "format_bold")}
-        {markButton("italic", `${words.italic} (Ctrl+I)`, "format_italic")}
-        {markButton("strike", words.strike, "format_strikethrough")}
-        {markButton("underline", `${words.underline} (Ctrl+U)`, "format_underlined")}
-        {markButton("mark", words.highlight, "ink_highlighter")}
-        <button
-          type="button"
-          className={`compact icon-only${colourBar ? " on" : ""}`}
-          title={words.textColourOfSelection}
-          aria-label={words.textColourOfSelection}
-          aria-pressed={colourBar}
-          onMouseDown={keepCaret}
-          onClick={() => (colourBar ? setColourBar(false) : openColourBar())}
-        >
-          <Icon name="format_color_text" />
-        </button>
-
-        <span className="toolbar-sep" />
-
-        {blockButton("ul", words.bulletListHint, "format_list_bulleted")}
-        {blockButton("ol", words.numberedListHint, "format_list_numbered")}
-        {blockButton("task", words.taskListHint, "checklist")}
-        {blockButton("blockquote", words.quoteWord, "format_quote")}
-
-        <span className="toolbar-sep" />
-
-        {markButton("code", words.codeInText, "code")}
-        {blockButton("pre", words.codeBlockWord, "data_object")}
-        <button
-          type="button"
-          className={`compact icon-only${linkBar ? " on" : ""}`}
-          title={words.linkWord2}
-          aria-label={words.linkWord2}
-          aria-pressed={linkBar}
-          onMouseDown={keepCaret}
-          onClick={() => (linkBar ? setLinkBar(false) : openLinkBar())}
-        >
-          <Icon name="link" />
-        </button>
-        {uploadAction ? (
-          <>
-            {/* Pole na plik nie ma się pokazywać - klika się w przycisk obok.
-                Samo `hidden` przegrywało z ogólnym stylem pól, więc dokładamy
-                display wprost, a przy okazji brak nazwy trzyma je z dala od
-                zapisu notatki. */}
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              hidden
-              style={{ display: "none" }}
-              onChange={onPickImage}
-            />
+        <span className="toolbar-group">
+          {markButton("bold", `${words.bold} (Ctrl+B)`, "format_bold")}
+          {markButton("italic", `${words.italic} (Ctrl+I)`, "format_italic")}
+          {markButton("underline", `${words.underline} (Ctrl+U)`, "format_underlined")}
+          {markButton("strike", words.strike, "format_strikethrough")}
+          {markButton("mark", words.highlight, "ink_highlighter")}
+          <ToolbarMenu
+            label={words.textColourOfSelection}
+            icon="format_color_text"
+            keepCaret
+            open={colourBar}
+            onOpenChange={(open) => (open ? openColourBar() : setColourBar(false))}
+            panelClassName="text-colour-panel"
+          >
+            <div className="toolbar-menu-row">
+              {textColours(words).map((entry) => (
+                <button
+                  key={entry.colour}
+                  type="button"
+                  className="ink-swatch"
+                  title={entry.label}
+                  aria-label={entry.label}
+                  onMouseDown={keepCaret}
+                  onClick={() => {
+                    setColour(entry.colour);
+                    paint(entry.colour);
+                  }}
+                  style={{ background: entry.colour }}
+                />
+              ))}
+            </div>
+            {/* Dowolna barwa - kółko z systemu. Ta sama droga, co przy pisakach
+                w notatce odręcznej. */}
+            <label className="small toolbar-menu-row">
+              <input
+                type="color"
+                aria-label={words.ownTextColour}
+                title={words.ownTextColour}
+                value={colour}
+                onChange={(event) => {
+                  setColour(event.target.value);
+                  paint(event.target.value);
+                }}
+                style={{ width: 38, minHeight: 34, padding: 2 }}
+              />
+              {words.ownTextColour}
+            </label>
             <button
               type="button"
-              className="compact icon-only"
-              disabled={!saved.noteId || uploading}
-              title={
-                uploading
-                  ? words.sendingPhoto
-                  : saved.noteId
-                    ? words.insertPhotoInNote
-                    : autoSave
-                      ? words.writeSomethingFirst
-                      : words.saveNoteFirst
-              }
-              aria-label={words.insertPhotoInNote}
+              className="compact menu-item"
+              title={words.clearColourHint}
               onMouseDown={keepCaret}
-              onClick={() => fileRef.current?.click()}
-            >
-              <Icon name={uploading ? "hourglass_top" : "add_photo_alternate"} />
-            </button>
-          </>
-        ) : null}
-        <button
-          type="button"
-          className="compact icon-only"
-          title={words.tableWord}
-          aria-label={words.tableWord}
-          onMouseDown={keepCaret}
-          onClick={() => command(insertTable)}
-        >
-          <Icon name="table_chart" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only"
-          title={words.formulaWord}
-          aria-label={words.formulaWord}
-          onMouseDown={keepCaret}
-          onClick={() => command(insertMath)}
-        >
-          <Icon name="functions" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only"
-          title={words.dividerWord}
-          aria-label={words.dividerWord}
-          onMouseDown={keepCaret}
-          onClick={() => command(insertRule)}
-        >
-          <Icon name="horizontal_rule" />
-        </button>
-
-        <span className="toolbar-sep" />
-
-        {/* Krój i rozmiar całej notatki. Ikona zamiast podpisu, żeby pasek
-            mieścił się w jednym rzędzie - co znaczy pole, mówi podpowiedź. */}
-        <span
-          className="toolbar-field"
-          title={words.wholeNoteFont}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-        >
-          <Icon name="text_format" size={18} />
-          <select
-            aria-label={words.wholeNoteFont}
-            value={font}
-            onChange={(event) => setFont(event.target.value)}
-            style={{ width: "auto", minHeight: 36, padding: "4px 30px 4px 8px" }}
-          >
-            {TEXT_FONTS.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {words.locale === "en-GB" ? entry.labelEn : entry.label}
-              </option>
-            ))}
-          </select>
-        </span>
-        <span
-          className="toolbar-field"
-          title={words.wholeNoteSize}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-        >
-          <Icon name="format_size" size={18} />
-          <input
-            type="number"
-            aria-label={words.wholeNoteSize}
-            min={TEXT_SMALLEST_SIZE}
-            max={TEXT_LARGEST_SIZE}
-            value={shownSize}
-            onChange={(event) => {
-              setFontSize(persistFontSize(fontSize, Number(event.target.value)));
-            }}
-            style={{ width: 64, minHeight: 36, padding: "4px 8px" }}
-          />
-          <button
-            type="button"
-            className="compact"
-            title={words.defaultSize}
-            aria-label={words.defaultSize}
-            onClick={() => setFontSize(0)}
-          >
-            {words.defaultSize}
-          </button>
-        </span>
-        {/* Barwa pisma całej notatki - jak na tablecie. Kolorowanie jednego
-            słowa robi się przyciskiem przy pogrubieniu, nie tutaj. */}
-        <span
-          className="toolbar-field"
-          title={words.wholeNoteColour}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-        >
-          <Icon name="format_color_text" size={18} />
-          <input
-            type="color"
-            aria-label={words.wholeNoteColour}
-            value={textColor !== 0 ? hexFromArgb(textColor) : "#23211d"}
-            onChange={(event) => setTextColor(argbFromHex(event.target.value))}
-            style={{ width: 38, minHeight: 34, padding: 2 }}
-          />
-          {textColor !== 0 ? (
-            <button
-              type="button"
-              className="compact icon-only"
-              title={words.defaultColour}
-              aria-label={words.defaultColour}
-              onClick={() => setTextColor(0)}
+              onClick={() => paint("")}
             >
               <Icon name="format_color_reset" size={18} />
+              {words.noColour}
             </button>
-          ) : null}
+          </ToolbarMenu>
         </span>
-        {(
-          [
-            ["left", "format_align_left", words.alignLeft],
-            ["center", "format_align_center", words.alignCentre],
-            ["right", "format_align_right", words.alignRight],
-          ] as const
-        ).map(([id, icon, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`compact icon-only${formats.align === id ? " on" : ""}`}
-            title={label}
-            aria-label={label}
-            aria-pressed={formats.align === id}
-            onMouseDown={keepCaret}
-            onClick={() => command(() => alignParagraphs(id))}
-          >
-            <Icon name={icon} filled={formats.align === id} />
-          </button>
-        ))}
-      </div>
 
-      {colourBar ? (
-        <div className="editor-toolbar" style={{ marginTop: 6 }}>
-          <span className="small" style={{ margin: 0 }}>
-            {words.textColourOfSelection}
-          </span>
-          {textColours(words).map((entry) => (
+        <span className="toolbar-sep" />
+
+        <span className="toolbar-group">
+          {blockButton("ul", words.bulletListHint, "format_list_bulleted")}
+          {blockButton("ol", words.numberedListHint, "format_list_numbered")}
+          {blockButton("task", words.taskListHint, "checklist")}
+        </span>
+
+        <span className="toolbar-sep" />
+
+        <span className="toolbar-group">
+          {(
+            [
+              ["left", "format_align_left", words.alignLeft],
+              ["center", "format_align_center", words.alignCentre],
+              ["right", "format_align_right", words.alignRight],
+            ] as const
+          ).map(([id, icon, label]) => (
             <button
-              key={entry.colour}
+              key={id}
               type="button"
-              className="ink-swatch"
-              title={entry.label}
-              aria-label={entry.label}
+              className={`compact icon-only${formats.align === id ? " on" : ""}`}
+              title={label}
+              aria-label={label}
+              aria-pressed={formats.align === id}
               onMouseDown={keepCaret}
-              onClick={() => {
-                setColour(entry.colour);
-                paint(entry.colour);
-              }}
-              style={{ background: entry.colour }}
-            />
+              onClick={() => command(() => alignParagraphs(id))}
+            >
+              <Icon name={icon} filled={formats.align === id} />
+            </button>
           ))}
-          {/* Dowolna barwa - kółko z systemu. Ta sama droga, co przy pisakach
-              w notatce odręcznej. */}
+        </span>
+
+        <span className="toolbar-sep" />
+
+        {/* Pole na plik nie ma się pokazywać - klika się w pozycję menu.
+            Samo `hidden` przegrywało z ogólnym stylem pól, więc dokładamy
+            display wprost, a przy okazji brak nazwy trzyma je z dala od
+            zapisu notatki. */}
+        {uploadAction ? (
           <input
-            type="color"
-            aria-label={words.ownTextColour}
-            title={words.ownTextColour}
-            value={colour}
-            onChange={(event) => {
-              setColour(event.target.value);
-              paint(event.target.value);
-            }}
-            style={{ width: 38, minHeight: 34, padding: 2 }}
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            style={{ display: "none" }}
+            onChange={onPickImage}
           />
-          <button
-            type="button"
-            className="compact"
-            title={words.clearColourHint}
-            onMouseDown={keepCaret}
-            onClick={() => paint("")}
-          >
-            <Icon name="format_color_reset" size={18} />
-            {words.noColour}
-          </button>
-          <button type="button" className="compact" onClick={() => setColourBar(false)}>
-            <Icon name="close" size={18} />
-            {words.collapse}
-          </button>
-        </div>
-      ) : null}
+        ) : null}
+        <ToolbarMenu
+          label={words.insertMenu}
+          icon={uploading ? "hourglass_top" : "add_box"}
+          text={<span className="text-bar-long">{words.insertWord}</span>}
+          keepCaret
+          on={linkBar || formats.marks.has("code")}
+        >
+          {(close) => (
+            <>
+              <button
+                type="button"
+                className={`compact menu-item${linkBar ? " on" : ""}`}
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  if (linkBar) setLinkBar(false);
+                  else openLinkBar();
+                }}
+              >
+                <Icon name="link" size={18} />
+                {words.linkWord2}
+              </button>
+              {uploadAction ? (
+                <button
+                  type="button"
+                  className="compact menu-item"
+                  disabled={!saved.noteId || uploading}
+                  title={
+                    uploading
+                      ? words.sendingPhoto
+                      : saved.noteId
+                        ? words.insertPhotoInNote
+                        : autoSave
+                          ? words.writeSomethingFirst
+                          : words.saveNoteFirst
+                  }
+                  onMouseDown={keepCaret}
+                  onClick={() => {
+                    close();
+                    fileRef.current?.click();
+                  }}
+                >
+                  <Icon name={uploading ? "hourglass_top" : "add_photo_alternate"} size={18} />
+                  {words.insertPhotoInNote}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="compact menu-item"
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  command(insertTable);
+                }}
+              >
+                <Icon name="table_chart" size={18} />
+                {words.tableWord}
+              </button>
+              <button
+                type="button"
+                className="compact menu-item"
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  command(insertMath);
+                }}
+              >
+                <Icon name="functions" size={18} />
+                {words.formulaWord}
+              </button>
+              <button
+                type="button"
+                className="compact menu-item"
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  command(insertRule);
+                }}
+              >
+                <Icon name="horizontal_rule" size={18} />
+                {words.dividerWord}
+              </button>
+              <button
+                type="button"
+                className={`compact menu-item${formats.marks.has("code") ? " on" : ""}`}
+                aria-pressed={formats.marks.has("code")}
+                onMouseDown={keepCaret}
+                onClick={() => {
+                  close();
+                  command(() => toggleMark("code"));
+                }}
+              >
+                <Icon name="code" size={18} />
+                {words.codeInText}
+              </button>
+            </>
+          )}
+        </ToolbarMenu>
+
+        {/* Krój, rozmiar i barwa całej notatki - zmienia się je rzadko, więc
+            są w menu. Kolorowanie jednego słowa robi się przyciskiem przy
+            pogrubieniu, nie tutaj. */}
+        <ToolbarMenu
+          label={words.noteLookMenu}
+          icon="format_size"
+          text={<span className="text-bar-long">{words.noteLookWord}</span>}
+          panelClassName="note-look-panel"
+        >
+          <label className="small toolbar-menu-field">
+            <span className="toolbar-menu-label">
+              <Icon name="text_format" size={18} />
+              {words.wholeNoteFont}
+            </span>
+            <select
+              aria-label={words.wholeNoteFont}
+              value={font}
+              onChange={(event) => setFont(event.target.value)}
+            >
+              {TEXT_FONTS.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {words.locale === "en-GB" ? entry.labelEn : entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="toolbar-menu-field">
+            <label className="small toolbar-menu-label" htmlFor="whole-note-size">
+              <Icon name="format_size" size={18} />
+              {words.wholeNoteSize}
+            </label>
+            <div className="toolbar-menu-row" style={{ padding: 0 }}>
+              <input
+                id="whole-note-size"
+                type="number"
+                aria-label={words.wholeNoteSize}
+                min={TEXT_SMALLEST_SIZE}
+                max={TEXT_LARGEST_SIZE}
+                value={shownSize}
+                onChange={(event) => {
+                  setFontSize(persistFontSize(fontSize, Number(event.target.value)));
+                }}
+                style={{ width: 80, minHeight: 36, padding: "4px 8px" }}
+              />
+              <button
+                type="button"
+                className="compact"
+                title={words.defaultSize}
+                onClick={() => setFontSize(0)}
+              >
+                {words.defaultSize}
+              </button>
+            </div>
+          </div>
+          <div className="toolbar-menu-field">
+            <label className="small toolbar-menu-label" htmlFor="whole-note-colour">
+              <Icon name="format_color_text" size={18} />
+              {words.wholeNoteColour}
+            </label>
+            <div className="toolbar-menu-row" style={{ padding: 0 }}>
+              <input
+                id="whole-note-colour"
+                type="color"
+                aria-label={words.wholeNoteColour}
+                value={textColor !== 0 ? hexFromArgb(textColor) : "#23211d"}
+                onChange={(event) => setTextColor(argbFromHex(event.target.value))}
+                style={{ width: 38, minHeight: 34, padding: 2 }}
+              />
+              {textColor !== 0 ? (
+                <button
+                  type="button"
+                  className="compact"
+                  title={words.defaultColour}
+                  onClick={() => setTextColor(0)}
+                >
+                  <Icon name="format_color_reset" size={18} />
+                  {words.defaultColour}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </ToolbarMenu>
+      </div>
 
       {linkBar ? (
         <div className="editor-toolbar" style={{ marginTop: 6 }}>

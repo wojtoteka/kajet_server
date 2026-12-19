@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { libraryHref, newNoteFolderFor, newNoteHref } from "@/lib/new-note-folder";
+import { newNoteFolderFor, newNoteHref } from "@/lib/new-note-folder";
+import { libraryReturn } from "@/lib/library-return";
 import { KajetMark } from "@/components/KajetMark";
 import { TextNoteEditor } from "@/components/TextNoteEditor";
 import { NoteLive } from "@/components/NoteLive";
@@ -24,13 +25,17 @@ export async function generateMetadata() {
 export default async function NewTextNotePage({
   searchParams,
 }: {
-  searchParams: Promise<{ folder?: string }>;
+  searchParams: Promise<{ folder?: string; back?: string | string[] }>;
 }) {
   const user = await currentUser();
   // Folder, w którym stoi biblioteka - notatka powstaje w nim, jak w aplikacji.
-  const requestedFolder = (await searchParams).folder;
-  if (!user) redirect(`/signin?next=${encodeURIComponent(newNoteHref("/note/new", requestedFolder))}`);
+  const params = await searchParams;
+  const requestedFolder = params.folder;
+  // Widok biblioteki, z którego przyszło się po nową notatkę - patrz library-return.ts.
+  const back = typeof params.back === "string" ? params.back : undefined;
+  if (!user) redirect(`/signin?next=${encodeURIComponent(newNoteHref("/note/new", requestedFolder, back))}`);
   const folder = await newNoteFolderFor(user.id, requestedFolder);
+  const returnHref = libraryReturn(back, folder.folderId);
 
   // Nowa notatka startuje z wyglądem wybranym w „Moje konto".
   const words = await currentWords();
@@ -38,7 +43,7 @@ export default async function NewTextNotePage({
 
   return (
     <main className="page wide">
-      <KajetMark home="/library" caption={user.login} />
+      <KajetMark home={returnHref} caption={user.login} />
 
       <div className="row-spread" style={{ marginBottom: 18 }}>
         <div>
@@ -48,7 +53,7 @@ export default async function NewTextNotePage({
             {words.newTextNoteAbout}
           </p>
         </div>
-        <Link className="button compact" href={libraryHref(folder.folderId)}>
+        <Link className="button compact" href={returnHref}>
           {words.cancel}
         </Link>
       </div>

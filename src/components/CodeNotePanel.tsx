@@ -27,6 +27,7 @@ import { useAutosave } from "@/components/useAutosave";
 import { useSavedNote } from "@/components/useSavedNote";
 import { useNoteFlush } from "@/components/NoteSync";
 import { TITLE_LIMIT } from "@/lib/note-title";
+import { BackField } from "@/components/BackField";
 
 type SaveResult = { error?: string; success?: string; version?: number; noteId?: string };
 type SaveAction = (previous: SaveResult, data: FormData) => Promise<SaveResult>;
@@ -288,6 +289,7 @@ export function CodeNotePanel({
         style={{ padding: "22px 24px" }}
       >
         {saved.noteId ? <input type="hidden" name="noteId" value={saved.noteId} /> : null}
+        <BackField />
         {saved.version != null ? (
           <input type="hidden" name="baseVersion" value={String(saved.version)} />
         ) : null}

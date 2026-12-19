@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { libraryHref, newNoteFolderFor, newNoteHref } from "@/lib/new-note-folder";
+import { newNoteFolderFor, newNoteHref } from "@/lib/new-note-folder";
+import { libraryReturn } from "@/lib/library-return";
 import { KajetMark } from "@/components/KajetMark";
 import { MindMapEditor } from "@/components/MindMapEditor";
 import { NoteLive } from "@/components/NoteLive";
@@ -24,20 +25,24 @@ export async function generateMetadata() {
 export default async function NewMindMapPage({
   searchParams,
 }: {
-  searchParams: Promise<{ folder?: string }>;
+  searchParams: Promise<{ folder?: string; back?: string | string[] }>;
 }) {
   const user = await currentUser();
   // Folder, w którym stoi biblioteka - notatka powstaje w nim, jak w aplikacji.
-  const requestedFolder = (await searchParams).folder;
-  if (!user) redirect(`/signin?next=${encodeURIComponent(newNoteHref("/note/new/mindmap", requestedFolder))}`);
+  const params = await searchParams;
+  const requestedFolder = params.folder;
+  // Widok biblioteki, z którego przyszło się po nową notatkę - patrz library-return.ts.
+  const back = typeof params.back === "string" ? params.back : undefined;
+  if (!user) redirect(`/signin?next=${encodeURIComponent(newNoteHref("/note/new/mindmap", requestedFolder, back))}`);
   const folder = await newNoteFolderFor(user.id, requestedFolder);
+  const returnHref = libraryReturn(back, folder.folderId);
 
   const words = await currentWords();
   const seed = defaultMindMapSeed();
 
   return (
     <main className="page wide">
-      <KajetMark home="/library" caption={user.login} />
+      <KajetMark home={returnHref} caption={user.login} />
 
       <div className="row-spread" style={{ marginBottom: 18 }}>
         <div>
@@ -47,7 +52,7 @@ export default async function NewMindMapPage({
             {words.newMindMapAbout}
           </p>
         </div>
-        <Link className="button compact" href={libraryHref(folder.folderId)}>
+        <Link className="button compact" href={returnHref}>
           {words.cancel}
         </Link>
       </div>

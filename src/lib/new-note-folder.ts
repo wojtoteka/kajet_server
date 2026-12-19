@@ -29,12 +29,15 @@ export async function newNoteFolderFor(
   return { folders, folderId };
 }
 
-/** Adres nowej notatki danego rodzaju, od razu w podanym folderze. */
-export function newNoteHref(path: string, folderId: string | null | undefined): string {
-  return folderId ? `${path}?folder=${encodeURIComponent(folderId)}` : path;
-}
-
-/** Dokąd wraca „Anuluj" - do folderu, z którego przyszliśmy. */
-export function libraryHref(folderId: string | null | undefined): string {
-  return folderId ? `/library?folder=${encodeURIComponent(folderId)}` : "/library";
+/**
+ * Adres nowej notatki danego rodzaju, od razu w podanym folderze. `back` to
+ * wartość `back` z library-return.ts: widok biblioteki, do którego wraca
+ * „Anuluj" i gotowa notatka.
+ */
+export function newNoteHref(path: string, folderId: string | null | undefined, back?: string): string {
+  const params = new URLSearchParams();
+  if (folderId) params.set("folder", folderId);
+  if (back) params.set("back", back);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
 }

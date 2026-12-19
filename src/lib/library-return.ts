@@ -1,13 +1,21 @@
-import { libraryHref } from "./new-note-folder";
-
 /*
   Powrót z notatki do tego widoku biblioteki, z którego się do niej weszło.
 
   Biblioteka trzyma folder, wyszukiwanie, ulubione, rodzaj i stronę w adresie
   (/library?folder=...). Odnośnik do notatki niesie ten adres w parametrze
   `back`, a „Wróć do listy" i znak Kajet w notatce wracają dokładnie tam.
-  Bez niego (notatka otwarta z zakładki, świeżo założona) powrót prowadzi
-  do folderu, w którym notatka leży - zamiast do „Wszystkie".
+  Liczy się widok, w którym człowiek był, a nie folder notatki: notatka
+  z Matematyki otwarta w „Wszystkie" wraca do „Wszystkie". Dlatego `back` jest
+  w odnośniku zawsze, także gdy widok nie ma żadnych parametrów - wtedy niesie
+  samo ALL_NOTES. Dopiero gdy `back` w adresie nie ma wcale (notatka otwarta
+  z zakładki albo z odnośnika spoza biblioteki), powrót prowadzi do folderu,
+  w którym notatka leży.
+
+  Nowa notatka dostaje `back` tak samo, a po pierwszym zapisie adres
+  /note/<id> przejmuje go od strony nowej notatki (freshNoteHref).
+
+  Plik nie ma zależności (bez bazy), bo czytają go też komponenty po stronie
+  przeglądarki.
 
   Parametr przychodzi z adresu, więc mógłby go podsunąć ktokolwiek: zostają
   z niego tylko znane klucze biblioteki o rozsądnej długości, a wynik zawsze
@@ -39,18 +47,44 @@ export function libraryState(params: Partial<Record<(typeof KEYS)[number], strin
   return cleaned(source).toString();
 }
 
-/** Odnośnik do notatki, który pamięta, skąd się przyszło. */
-export function noteHref(noteId: string, back: string): string {
-  const path = `/note/${encodeURIComponent(noteId)}`;
-  return back ? `${path}?back=${encodeURIComponent(back)}` : path;
+/** Folder w bibliotece - bez folderu to „Wszystkie". */
+export function libraryHref(folderId: string | null | undefined): string {
+  return folderId ? `/library?folder=${encodeURIComponent(folderId)}` : "/library";
 }
 
-/** Adres „Wróć do listy": widok z `back` albo folder notatki. */
+/** Widok „Wszystkie" - biblioteka bez parametrów. */
+export const ALL_NOTES = "all";
+const MAX_BACK = 1000;
+
+/** Wartość `back` dla widoku biblioteki (pusty widok to ALL_NOTES). */
+function backValue(back: string): string {
+  return back && back.length <= MAX_BACK ? back : ALL_NOTES;
+}
+
+/** Odnośnik do notatki, który pamięta, skąd się przyszło. */
+export function noteHref(noteId: string, back: string): string {
+  return `/note/${encodeURIComponent(noteId)}?back=${encodeURIComponent(backValue(back))}`;
+}
+
+/**
+ * Adres świeżo założonej notatki. `back` to wartość ze strony nowej notatki
+ * (z adresu albo z pola formularza); bez niej adres jest gołe /note/<id>.
+ */
+export function freshNoteHref(noteId: string, back: unknown): string {
+  return typeof back === "string" ? noteHref(noteId, back) : `/note/${noteId}`;
+}
+
+/**
+ * Adres „Wróć do listy". Jest `back` - wraca do tego widoku biblioteki
+ * (nieznane albo podrobione wartości znaczą „Wszystkie"). Nie ma go - do
+ * folderu notatki.
+ */
 export function libraryReturn(back: string | string[] | undefined, folderId: string | null | undefined): string {
   const raw = Array.isArray(back) ? back[0] : back;
-  if (raw && raw.length <= 1000) {
+  if (typeof raw === "string") {
+    if (raw.length > MAX_BACK) return "/library";
     const state = cleaned(new URLSearchParams(raw.replace(/^\?/, ""))).toString();
-    if (state) return `/library?${state}`;
+    return state ? `/library?${state}` : "/library";
   }
   return libraryHref(folderId);
 }

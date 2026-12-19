@@ -867,8 +867,10 @@ export function activeFormats(): Formats {
     if (closestTag(anchor, tag)) blocks.add(tag);
   }
   // Nagłówek świeci po najbliższym nagłówku nad kursorem - bloku albo
-  // kawałka zdania (<span class="h2">).
-  const heading = headingAt(anchor);
+  // kawałka zdania (<span class="h2">). Świeżo nadany kawałkowi zdania zostaje
+  // zaznaczony od końca poprzedniego tekstu („Ala ma |kota"), więc gdy początek
+  // zaznaczenia stoi tuż przed nagłówkiem, liczy się jego drugi koniec.
+  const heading = headingAt(anchor) ?? headingAt(current?.focusNode);
   if (heading === 1 || heading === 2 || heading === 3) blocks.add(`h${heading}` as BlockName);
 
   const list = closest(anchor, (element) => element.tagName === "UL" || element.tagName === "OL");

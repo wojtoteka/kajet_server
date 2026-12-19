@@ -27,6 +27,7 @@ import {
   type MindNode,
 } from "@/lib/document";
 import { Icon } from "@/components/Icon";
+import { ToolbarMenu } from "@/components/ToolbarMenu";
 import { useWords } from "@/components/LanguageProvider";
 import { mapTally, type Words } from "@/lib/i18n";
 import { SaveStatus } from "@/components/SaveStatus";
@@ -41,6 +42,7 @@ import { useNoteFlush } from "@/components/NoteSync";
 import { nodeGrowth } from "@/components/measureNodeText";
 import { arrangeMindMap, makeRoom } from "@/lib/mindmap-layout";
 import { TITLE_LIMIT } from "@/lib/note-title";
+import { BackField } from "@/components/BackField";
 
 type ActionResult = {
   error?: string;
@@ -789,6 +791,7 @@ export function MindMapEditor({
         <input type="hidden" name="baseVersion" value={String(baseVersion)} />
       ) : null}
       <input type="hidden" name="liveClient" value={live.clientId} />
+      <BackField />
       <input type="hidden" name="mindMapJson" value={payload} />
 
       <div className="field">
@@ -881,36 +884,38 @@ export function MindMapEditor({
 
         <span className="toolbar-sep" />
 
-        <button
-          type="button"
-          className="compact icon-only"
-          onClick={() => zoomAt(0.9)}
-          title={words.zoomOutWord}
-          aria-label={words.zoomOutWord}
-        >
-          <Icon name="zoom_out" />
-        </button>
-        <span className="small" style={{ minWidth: 44, textAlign: "center" }}>
-          {Math.round(zoom * 100)}%
+        <span className="toolbar-group">
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={() => zoomAt(0.9)}
+            title={words.zoomOutWord}
+            aria-label={words.zoomOutWord}
+          >
+            <Icon name="zoom_out" />
+          </button>
+          <span className="small" style={{ minWidth: 44, textAlign: "center" }}>
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={() => zoomAt(1.1)}
+            title={words.zoomInWord}
+            aria-label={words.zoomInWord}
+          >
+            <Icon name="zoom_in" />
+          </button>
+          <button
+            type="button"
+            className="compact icon-only"
+            onClick={fitToView}
+            title={words.fitAll}
+            aria-label={words.fitAll}
+          >
+            <Icon name="fit_screen" />
+          </button>
         </span>
-        <button
-          type="button"
-          className="compact icon-only"
-          onClick={() => zoomAt(1.1)}
-          title={words.zoomInWord}
-          aria-label={words.zoomInWord}
-        >
-          <Icon name="zoom_in" />
-        </button>
-        <button
-          type="button"
-          className="compact icon-only"
-          onClick={fitToView}
-          title={words.fitAll}
-          aria-label={words.fitAll}
-        >
-          <Icon name="fit_screen" />
-        </button>
       </div>
 
       {/* --- Pasek: wygląd zaznaczonego węzła --- */}
@@ -1047,58 +1052,36 @@ export function MindMapEditor({
           />
         ))}
 
-        <label
-          className="small"
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}
-        >
-          <Icon name="palette" size={18} />
-          {words.frameWord}
-          <input
-            type="color"
-            aria-label={words.ownFrameColour}
-            value={hexFromArgb(shown.customColor, "#0f6b5c")}
-            onChange={(event) =>
-              updateNode(shown.id, {
-                colorId: "wlasny",
-                customColor: argbFromHex(event.target.value),
-              })
-            }
-            style={{
-              width: 34,
-              height: 28,
-              padding: 0,
-              border: "var(--hairline) solid var(--rule)",
-              borderRadius: "var(--radius)",
-              background: "transparent",
-              cursor: "pointer",
-            }}
-          />
-        </label>
-
-        <label
-          className="small"
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}
-        >
-          <Icon name="format_color_text" size={18} />
-          {words.writingWord}
-          <input
-            type="color"
-            aria-label={words.ownNodeTextColour}
-            value={hexFromArgb(shown.textColor, "#23211d")}
-            onChange={(event) =>
-              updateNode(shown.id, { textColor: argbFromHex(event.target.value) })
-            }
-            style={{
-              width: 34,
-              height: 28,
-              padding: 0,
-              border: "var(--hairline) solid var(--rule)",
-              borderRadius: "var(--radius)",
-              background: "transparent",
-              cursor: "pointer",
-            }}
-          />
-        </label>
+        {/* Własne barwy ramki i pisma - rzadziej niż gotowe kółka, więc w menu. */}
+        <ToolbarMenu label={words.nodeColourMenu} icon="palette" panelClassName="node-colour-panel">
+          <label className="small toolbar-menu-row">
+            <input
+              type="color"
+              aria-label={words.ownFrameColour}
+              value={hexFromArgb(shown.customColor, "#0f6b5c")}
+              onChange={(event) =>
+                updateNode(shown.id, {
+                  colorId: "wlasny",
+                  customColor: argbFromHex(event.target.value),
+                })
+              }
+              className="hw-color-input"
+            />
+            {words.ownFrameColour}
+          </label>
+          <label className="small toolbar-menu-row">
+            <input
+              type="color"
+              aria-label={words.ownNodeTextColour}
+              value={hexFromArgb(shown.textColor, "#23211d")}
+              onChange={(event) =>
+                updateNode(shown.id, { textColor: argbFromHex(event.target.value) })
+              }
+              className="hw-color-input"
+            />
+            {words.ownNodeTextColour}
+          </label>
+        </ToolbarMenu>
 
         <button
           type="button"

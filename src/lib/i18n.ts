@@ -417,15 +417,12 @@ export type Words = {
   bgGrid: string;
   bgDots: string;
   bgStave: string;
-  pageButton: string;
   clearPage: string;
   confirmClearPage: string;
   uploadAndPlace: string;
   drawSomethingFirst: string;
   uploadingWord: string;
   photoWord: string;
-  photoToInsert: string;
-  choosePhoto: string;
   insertAgain: string;
   removeSelectedPhoto: string;
   previousPage: string;
@@ -442,6 +439,21 @@ export type Words = {
   deskHint: string;
   closeWord: string;
   toolOptions: string;
+  photoMenu: string;
+  photoFromDisk: string;
+  pageMenu: string;
+  addPageWord: string;
+  lassoShortHint: string;
+  inkColourGroup: string;
+  colourMenu: string;
+  textShortHint: string;
+  styleMenu: string;
+  plainText: string;
+  insertMenu: string;
+  noteLookMenu: string;
+  noteLookWord: string;
+  alignMenu: string;
+  nodeColourMenu: string;
   toolMarker: string;
   toolPencil: string;
   toolDashed: string;
@@ -515,9 +527,7 @@ export type Words = {
   nodeShape: string;
   smallerTextWord: string;
   largerTextWord: string;
-  frameWord: string;
   ownFrameColour: string;
-  writingWord: string;
   ownNodeTextColour: string;
   expandBranch: string;
   collapseBranch: string;
@@ -1659,7 +1669,6 @@ const pl: Words = {
   bgGrid: "W kratkę",
   bgDots: "W kropki",
   bgStave: "Pięciolinia",
-  pageButton: "Strona",
   clearPage: "Wyczyść stronę",
   confirmClearPage:
     "Wyczyścić wszystkie kreski na tej stronie? Pola tekstowe i obrazy zostaną.",
@@ -1667,8 +1676,6 @@ const pl: Words = {
   drawSomethingFirst: "Najpierw narysuj coś – zdjęcie wstawisz do zapisanej notatki.",
   uploadingWord: "Wysyłam…",
   photoWord: "Zdjęcie",
-  photoToInsert: "Zdjęcie do wstawienia",
-  choosePhoto: "Wybierz zdjęcie…",
   insertAgain: "Wstaw jeszcze raz",
   removeSelectedPhoto: "Usuń zaznaczone zdjęcie ze strony",
   previousPage: "Poprzednia strona",
@@ -1686,6 +1693,21 @@ const pl: Words = {
     "Ctrl + kółko przybliża, kółko przewija, spacja albo środkowy przycisk przesuwa kartkę. Skróty: ?",
   closeWord: "Zamknij",
   toolOptions: "Ustawienia narzędzia",
+  photoMenu: "Zdjęcie: wyślij nowe albo wstaw jeszcze raz",
+  photoFromDisk: "Wyślij z komputera…",
+  pageMenu: "Strona: tło, nowa strona, czyszczenie",
+  addPageWord: "Dodaj stronę",
+  lassoShortHint: "Obrysuj fragment, żeby go zaznaczyć",
+  inkColourGroup: "Barwa",
+  colourMenu: "Własna barwa i krycie",
+  textShortHint: "Kliknij na kartce, żeby dodać pole",
+  styleMenu: "Styl akapitu",
+  plainText: "Zwykły tekst",
+  insertMenu: "Wstaw: odnośnik, zdjęcie, tabelę, wzór, linię",
+  noteLookMenu: "Wygląd całej notatki: krój, rozmiar, barwa",
+  noteLookWord: "Notatka",
+  alignMenu: "Wyrównanie",
+  nodeColourMenu: "Własne barwy węzła: ramka i pismo",
   toolMarker: "Pisak",
   toolPencil: "Ołówek",
   toolDashed: "Przerywana",
@@ -1757,9 +1779,7 @@ const pl: Words = {
   nodeShape: "Kształt węzła",
   smallerTextWord: "Mniejsze pismo",
   largerTextWord: "Większe pismo",
-  frameWord: "Ramka",
   ownFrameColour: "Własny kolor ramki węzła",
-  writingWord: "Pismo",
   ownNodeTextColour: "Własny kolor pisma w węźle",
   expandBranch: "Rozwiń gałąź",
   collapseBranch: "Zwiń gałąź",
@@ -3094,7 +3114,6 @@ const en: Words = {
   bgGrid: "Squared",
   bgDots: "Dotted",
   bgStave: "Music staves",
-  pageButton: "Page",
   clearPage: "Clear the page",
   confirmClearPage:
     "Clear every stroke on this page? Text boxes and pictures stay.",
@@ -3102,8 +3121,6 @@ const en: Words = {
   drawSomethingFirst: "Draw something first – you can add a photo once the note is saved.",
   uploadingWord: "Uploading…",
   photoWord: "Photo",
-  photoToInsert: "Photo to insert",
-  choosePhoto: "Choose a photo…",
   insertAgain: "Insert it again",
   removeSelectedPhoto: "Remove the selected photo from the page",
   previousPage: "Previous page",
@@ -3121,6 +3138,21 @@ const en: Words = {
     "Ctrl + wheel zooms, the wheel scrolls, Space or the middle button moves the sheet. Shortcuts: ?",
   closeWord: "Close",
   toolOptions: "Tool settings",
+  photoMenu: "Photo: upload a new one or insert one again",
+  photoFromDisk: "Upload from this computer…",
+  pageMenu: "Page: background, new page, clearing",
+  addPageWord: "Add a page",
+  lassoShortHint: "Draw around something to select it",
+  inkColourGroup: "Colour",
+  colourMenu: "Own colour and opacity",
+  textShortHint: "Click the page to add a text box",
+  styleMenu: "Paragraph style",
+  plainText: "Normal text",
+  insertMenu: "Insert: link, photo, table, formula, line",
+  noteLookMenu: "Whole note: font, size, colour",
+  noteLookWord: "Note",
+  alignMenu: "Alignment",
+  nodeColourMenu: "Own node colours: frame and text",
   toolMarker: "Pen",
   toolPencil: "Pencil",
   toolDashed: "Dashed",
@@ -3192,9 +3224,7 @@ const en: Words = {
   nodeShape: "Node shape",
   smallerTextWord: "Smaller text",
   largerTextWord: "Larger text",
-  frameWord: "Frame",
   ownFrameColour: "Your own node frame colour",
-  writingWord: "Text",
   ownNodeTextColour: "Your own text colour in the node",
   expandBranch: "Expand the branch",
   collapseBranch: "Collapse the branch",

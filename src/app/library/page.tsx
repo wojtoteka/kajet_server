@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { libraryState, noteHref } from "@/lib/library-return";
+import { ALL_NOTES, libraryState, noteHref } from "@/lib/library-return";
 import { humanSize, quotaState } from "@/lib/quota";
 import { KajetMark } from "@/components/KajetMark";
 import { ActionForm } from "@/components/ActionForm";
@@ -210,7 +210,7 @@ export default async function LibraryPage({
     folderu już na nim ustawiony.
   */
   const newNoteFolderId = folderFilter && folderFilter !== "__none" ? folderFilter : null;
-  const newHref = (path: string) => newNoteHref(path, newNoteFolderId);
+  const newHref = (path: string) => newNoteHref(path, newNoteFolderId, back || ALL_NOTES);
 
   // Spis do wyboru folderu przy notatce - bez licznika, za to z barwą i ikoną.
   const folderChoices = folders.map((folder) => ({
