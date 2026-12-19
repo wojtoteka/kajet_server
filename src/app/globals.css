@@ -3388,10 +3388,32 @@ span.hw-dock-label {
   gap: 6px;
 }
 
-.hw-text-size {
-  min-width: 26px;
+/*
+  Rozmiar pisma między A− a A+ - liczba, którą da się wpisać (SizeInput).
+  Spoczynkowo wygląda jak sam napis na pasku; ramka wychodzi przy wskazaniu,
+  a przy pisaniu w polu ma barwę akcentu.
+*/
+input[type="text"].size-input {
+  width: 4ch;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 2px;
+  font-size: 13px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 6px;
+  cursor: text;
+}
+
+input[type="text"].size-input:hover {
+  border-color: var(--rule);
+}
+
+input[type="text"].size-input:focus {
+  border-color: var(--accent);
+  background: var(--desk);
 }
 
 .hw-colour-panel {
@@ -3918,11 +3940,8 @@ span.hw-dock-label {
   align-items: center;
 }
 
-.mm-size {
-  min-width: 22px;
+input[type="text"].mm-size {
   font-size: 12px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 .mm-nodebar .toolbar-menu-panel {
@@ -4385,7 +4404,8 @@ button.menu-item.mm-danger-item {
   .device-main input[type="text"],
   .folder-editor input[type="text"],
   .folder-look select,
-  .folder-pick select {
+  .folder-pick select,
+  input[type="text"].size-input {
     font-size: 16px;
   }
 

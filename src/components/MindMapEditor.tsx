@@ -57,6 +57,7 @@ import { arrangeMindMap, makeRoom } from "@/lib/mindmap-layout";
 import { TITLE_LIMIT } from "@/lib/note-title";
 import { BackField } from "@/components/BackField";
 import { MindInkDialog } from "@/components/MindInkDialog";
+import { SizeInput } from "@/components/SizeInput";
 
 type ActionResult = {
   error?: string;
@@ -1867,7 +1868,15 @@ export function MindMapEditor({
               >
                 <Icon name="text_decrease" size={18} />
               </button>
-              <span className="mm-size">{Math.round(selected.fontSize ?? 15)}</span>
+              <SizeInput
+                className="mm-size"
+                value={selected.fontSize ?? 15}
+                min={MIN_FONT}
+                max={MAX_FONT}
+                label={words.textSizeLabel}
+                onCommit={(size) => updateNode(selected.id, { fontSize: size })}
+                onDone={() => svgRef.current?.focus({ preventScroll: true })}
+              />
               <button
                 type="button"
                 className="compact icon-only"

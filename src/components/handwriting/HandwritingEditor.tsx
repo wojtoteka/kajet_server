@@ -61,6 +61,7 @@ import {
   type Words,
 } from "@/lib/i18n";
 import { SaveStatus } from "@/components/SaveStatus";
+import { SizeInput } from "@/components/SizeInput";
 import { safeAction } from "@/components/safe-action";
 import { useAutosave } from "@/components/useAutosave";
 import { useSavedNote } from "@/components/useSavedNote";
@@ -3179,9 +3180,15 @@ export function HandwritingEditor({
               >
                 <Icon name="text_decrease" />
               </button>
-              <span className="small hw-text-size" aria-label={words.textSizeLabel}>
-                {textStyle.fontSize}
-              </span>
+              <SizeInput
+                className="hw-text-size"
+                value={textStyle.fontSize}
+                min={TEXT_SIZES[0]}
+                max={TEXT_SIZES[TEXT_SIZES.length - 1]}
+                label={words.textSizeLabel}
+                step={(size, direction) => stepIn(TEXT_SIZES, size, direction)}
+                onCommit={(size) => styleText({ fontSize: size })}
+              />
               <button
                 type="button"
                 className="compact icon-only"
