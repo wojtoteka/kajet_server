@@ -56,7 +56,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           nikt tego nie widzi, ale regulamin i polityka prywatności to
           kilkadziesiąt ekranów tekstu i przez ten czas świeci motyw systemu.
         */}
+        {/*
+          suppressHydrationWarning: przeglądarka po uruchomieniu skryptu
+          ukrywa wartość `nonce` (odczyt daje pusty napis - ochrona przed
+          wykradaniem kodu), a React w trybie dev porównywał ją z tą z
+          serwera i przy każdym wejściu wypisywał fałszywy błąd hydratacji.
+          CSP działa bez zmian.
+        */}
         <script
+          suppressHydrationWarning
           nonce={nonce}
           data-cfasync="false"
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
