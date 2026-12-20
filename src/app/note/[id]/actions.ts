@@ -9,7 +9,7 @@ import { currentUser } from "@/lib/auth";
 import { shareMail, send } from "@/lib/mail";
 import { settings } from "@/lib/settings";
 import { shareUrl, createShare } from "@/lib/sharing";
-import { titleFromMarkdown, titleFromMindMap } from "@/lib/note-title";
+import { chosenTitle, titleFromMarkdown, titleFromMindMap } from "@/lib/note-title";
 import {
   upsertNoteForUser,
   upsertCodeNoteForUser,
@@ -167,7 +167,7 @@ export async function saveTextNote(_previous: Result, data: FormData): Promise<R
     się notatkami „Bez nazwy", nie do odróżnienia od siebie. Wpisany tytuł
     zawsze wygrywa.
   */
-  const title = parsed.data.title.trim() || titleFromMarkdown(markdown) || "Bez nazwy";
+  const title = chosenTitle(parsed.data.title, () => titleFromMarkdown(markdown));
   const existingId = parsed.data.noteId;
 
   let noteId = existingId;
@@ -321,8 +321,7 @@ export async function saveMindMapNote(_previous: Result, data: FormData): Promis
 
   // Mapa bez tytułu nazywa się od pierwszego opisanego węzła - to prawie
   // zawsze jej środek, czyli temat całej mapy.
-  const title =
-    parsed.data.title.trim() || titleFromMindMap(mapBody.nodes) || "Bez nazwy";
+  const title = chosenTitle(parsed.data.title, () => titleFromMindMap(mapBody.nodes));
   const existingId = parsed.data.noteId;
 
   let noteId = existingId;

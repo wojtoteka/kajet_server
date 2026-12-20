@@ -24,6 +24,8 @@ import { BulkNotesForm, BULK_FORM_ID } from "@/components/BulkNotesForm";
 import { LibraryFileUpload } from "@/components/LibraryFileUpload";
 import { FolderMoveForm } from "@/components/FolderMoveForm";
 import { FolderList } from "@/components/FolderList";
+import { Pager } from "@/components/Pager";
+import { pageFromParam } from "@/lib/pager";
 import { Icon, type IconName } from "@/components/Icon";
 import { currentWords } from "@/lib/language";
 import {
@@ -83,6 +85,11 @@ const KIND_ICONS: Record<string, IconName> = {
  * Ile notatek na jednej stronie spisu. Wcześniej spis brał sztywno 300 i nic
  * nie mówił o reszcie: przy większej bibliotece notatki po prostu znikały ze
  * strony, choć leżały na serwerze i były widoczne w aplikacji.
+ *
+ * Strona wczytuje tylko swoje sto - 2000 notatek to dwadzieścia lekkich stron
+ * z numerami pod spisem (Pager), a nie jedna lista bez końca. Szukanie i filtry
+ * idą do bazy PRZED podziałem na strony, więc przeszukują całą bibliotekę,
+ * a wynik zaczyna się od pierwszej strony (formularz nie niesie numeru strony).
  */
 const PAGE_SIZE = 100;
 
@@ -106,7 +113,7 @@ export default async function LibraryPage({
   const folderFilter = params.folder ?? "";
   const favoritesOnly = params.favorites === "1";
   const kindFilter = params.kind ?? "";
-  const page = Math.max(1, Math.floor(Number(params.page) || 1));
+  const page = pageFromParam(params.page);
 
   const where: Prisma.NoteWhereInput = {
     ownerId: user.id,
@@ -614,29 +621,13 @@ export default async function LibraryPage({
             </div>
           )}
 
-          {pages > 1 ? (
-            <nav className="pager" aria-label={words.pagerLabel}>
-              {page > 1 ? (
-                <Link className="button compact" href={pageLink(page - 1)}>
-                  <Icon name="chevron_left" size={18} />
-                  {words.earlier}
-                </Link>
-              ) : (
-                <span />
-              )}
-              <span className="small">
-                {words.pageWord} {Math.min(page, pages)} {words.ofWord} {pages}
-              </span>
-              {page < pages ? (
-                <Link className="button compact" href={pageLink(page + 1)}>
-                  {words.next}
-                  <Icon name="chevron_right" size={18} />
-                </Link>
-              ) : (
-                <span />
-              )}
-            </nav>
-          ) : null}
+          <Pager
+            page={page}
+            pages={pages}
+            href={pageLink}
+            label={words.pagerLabel}
+            words={words}
+          />
         </div>
       </div>
     </main>
