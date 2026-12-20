@@ -3053,6 +3053,64 @@ code,
   margin-top: 14px;
 }
 
+/* Numery stron: pierwsza, ostatnia i kilka wokół bieżącej (lib/pager.ts). */
+.pager-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.pager .pager-page {
+  min-width: 36px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pager .pager-page.here {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  cursor: default;
+}
+
+.pager-gap {
+  min-width: 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Na telefonie strzałki bez podpisu i ciaśniejsze numery - siedem numerów
+   z dwiema przerwami mieści się w jednym rzędzie od 360 px szerokości. */
+@media (max-width: 600px) {
+  .pager {
+    gap: 4px;
+  }
+
+  .pager .pager-step {
+    display: none;
+  }
+
+  .pager > .button {
+    padding: 0 8px;
+  }
+
+  .pager-pages {
+    gap: 2px;
+  }
+
+  .pager .pager-page {
+    min-width: 30px;
+    padding: 0 4px;
+  }
+
+  .pager-gap {
+    min-width: 12px;
+  }
+}
+
 /* Stan autozapisu obok przycisku „Zapisz". Drobny napis, bez ramki - ma
    informować kątem oka, a nie przykuwać wzrok jak błąd. */
 .save-state {
