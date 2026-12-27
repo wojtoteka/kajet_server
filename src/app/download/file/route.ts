@@ -58,9 +58,11 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   // Licznik jest tylko dla administratora, więc nieudane pobranie nie ma prawa
-  // przerwać wysyłania pliku.
+  // przerwać wysyłania pliku. `updateMany`, a nie `update`: dwa pobrania naraz
+  // wywracały się na MySQL 1020 i ginęły z licznika - patrz touchToken
+  // w app-token.ts.
   prisma.appRelease
-    .update({ where: { id: release.id }, data: { downloads: { increment: 1 } } })
+    .updateMany({ where: { id: release.id }, data: { downloads: { increment: 1 } } })
     .catch(() => {});
 
   const name = downloadName(release);
