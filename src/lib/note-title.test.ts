@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { titleFromMarkdown, titleFromMindMap } from "./note-title";
+import { chosenTitle, isTableRowTitle, titleFromMarkdown, titleFromMindMap, titleIsOwn } from "./note-title";
 
 describe("tytuł podpowiedziany z treści", () => {
   it("bierze pierwszy wiersz", () => {
@@ -68,6 +68,18 @@ describe("tytuł podpowiedziany z treści", () => {
     expect(titleFromMarkdown("$$\na+b\n$$\nWzór na sumę")).toBe("Wzór na sumę");
   });
 
+  it("tabelka nie jest tytułem", () => {
+    // Tabelka wstawiona z paska: nagłówek „Kolumna", kursor w nim, autozapis
+    // od razu. Tytułem zostawało „| Kolumna | Kolumna |".
+    const wstawiona = "| Kolumna | Kolumna |\n| --- | --- |\n|  |  |";
+    expect(titleFromMarkdown(wstawiona)).toBeNull();
+    expect(titleFromMarkdown(`${wstawiona}\nPlan lekcji na wtorek\n`)).toBe("Plan lekcji na wtorek");
+    // Ułożenie akapitu wokół wiersza tabelki niczego nie zmienia.
+    expect(titleFromMarkdown('<p style="text-align:center">| a | b |</p>\nZa tabelką\n')).toBe("Za tabelką");
+    // Kreska w środku zdania to jeszcze nie tabelka.
+    expect(titleFromMarkdown("Ala | Ola i reszta klasy\n")).toBe("Ala | Ola i reszta klasy");
+  });
+
   it("pomija linię poziomą", () => {
     expect(titleFromMarkdown("---\nTreść pod linią")).toBe("Treść pod linią");
   });
@@ -132,5 +144,26 @@ describe("tytuł z wyśrodkowanego akapitu", () => {
 describe("tytuł z nagłówka na kawałku zdania", () => {
   it("zdejmuje znacznik nagłówka, zostawia treść", () => {
     expect(titleFromMarkdown('<span class="h1">Zakupy</span> na sobotę')).toBe("Zakupy na sobotę");
+  });
+});
+
+describe("tytuł z wiersza tabelki", () => {
+  it("liczy się jak niewpisany - tak samo jak w aplikacji", () => {
+    expect(isTableRowTitle("| Kolumna | Kolumna |")).toBe(true);
+    expect(isTableRowTitle("|Imię|Wiek|")).toBe(true);
+    expect(isTableRowTitle("Ala | Ola")).toBe(false);
+    // Asystent może go zastąpić, jak „Bez nazwy".
+    expect(titleIsOwn("| Kolumna | Kolumna |", null)).toBe(false);
+  });
+
+  it("zapis bierze tytuł z treści albo „Bez nazwy\"", () => {
+    const markdown = "| Kolumna | Kolumna |\n| --- | --- |\nPlan lekcji na wtorek\n";
+    expect(chosenTitle("| Kolumna | Kolumna |", () => titleFromMarkdown(markdown))).toBe(
+      "Plan lekcji na wtorek",
+    );
+    expect(chosenTitle("| Kolumna | Kolumna |", () => null)).toBe("Bez nazwy");
+    expect(chosenTitle("  ", () => null)).toBe("Bez nazwy");
+    // Wpisany tytuł zawsze wygrywa.
+    expect(chosenTitle(" Moja tabelka ", () => "inny")).toBe("Moja tabelka");
   });
 });

@@ -4,6 +4,8 @@ import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { humanSize } from "@/lib/quota";
 import { KajetMark } from "@/components/KajetMark";
+import { Pager } from "@/components/Pager";
+import { pageFromParam } from "@/lib/pager";
 import { ActionForm } from "@/components/ActionForm";
 import {
   restoreNoteFromTrash,
@@ -46,7 +48,7 @@ export default async function TrashPage({
   if (!user) redirect("/signin?next=/library/trash");
 
   const words = await currentWords();
-  const page = Math.max(1, Math.floor(Number((await searchParams).page) || 1));
+  const page = pageFromParam((await searchParams).page);
   const where = { ownerId: user.id, deletedAt: { not: null } } as const;
 
   const [notes, total] = await Promise.all([
@@ -188,27 +190,13 @@ export default async function TrashPage({
         </div>
       )}
 
-      {pages > 1 ? (
-        <nav className="pager" aria-label={words.trashPagerLabel}>
-          {page > 1 ? (
-            <Link className="button compact" href={pageLink(page - 1)}>
-              {words.earlier}
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span className="small">
-            {words.pageWord} {Math.min(page, pages)} {words.ofWord} {pages}
-          </span>
-          {page < pages ? (
-            <Link className="button compact" href={pageLink(page + 1)}>
-              {words.next}
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      ) : null}
+      <Pager
+        page={page}
+        pages={pages}
+        href={pageLink}
+        label={words.trashPagerLabel}
+        words={words}
+      />
     </main>
   );
 }

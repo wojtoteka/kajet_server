@@ -116,8 +116,36 @@ const DEFAULT_CODE_NAME = /^(program|kod|code|plik|file|main|nowy|new)\.[a-z0-9]
 export function titleIsOwn(title: string, derived: string | null): boolean {
   const clean = title.trim();
   if (PLACEHOLDERS.has(clean.toLowerCase())) return false;
+  if (isTableRowTitle(clean)) return false;
   if (DEFAULT_CODE_NAME.test(clean)) return false;
   return !(derived && clean === derived);
+}
+
+/**
+ * Wiersz tabelki: `| Kolumna | Kolumna |` i linijka `|---|---|` pod nim.
+ * Ten sam zapis stoi w aplikacji (NoteTitles.kt, tableRow).
+ */
+const TABLE_ROW = /^\|.*\|$/;
+
+/**
+ * Tytuł, który jest wierszem tabelki - pamiątka po starej podpowiedzi
+ * z notatki zaczętej tabelką („| Kolumna | Kolumna |"). Nikt tak notatki
+ * nie nazywa, więc liczy się jak niewpisany: przy najbliższym zapisie
+ * podpowiedź bierze go od nowa, z pominięciem tabelki. Aplikacja robi to
+ * samo (NoteTitles.isPlaceholder).
+ */
+export function isTableRowTitle(title: string): boolean {
+  return TABLE_ROW.test(title.trim());
+}
+
+/**
+ * Tytuł z formularza tak, jak go zapisujemy: pusty i ten z wiersza tabelki
+ * oddają miejsce podpowiedzi z treści, a gdy i ta nic nie da - „Bez nazwy".
+ */
+export function chosenTitle(given: string, derived: () => string | null): string {
+  const clean = given.trim();
+  if (clean && !isTableRowTitle(clean)) return clean;
+  return derived() || "Bez nazwy";
 }
 
 /**
@@ -184,6 +212,11 @@ export function titleFromMarkdown(markdown: string): string | null {
 
     // Linia pozioma to nie treść.
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) continue;
+
+    // Tabelka też nie. Wstawiona z paska ma w nagłówku samo „Kolumna"
+    // i autozapis robił z niej tytuł „| Kolumna | Kolumna |" w chwili
+    // wstawienia. Tytułem zostaje pierwsze zdanie spoza tabelki.
+    if (TABLE_ROW.test(line)) continue;
 
     const cleaned = withoutMarkers(line.replace(LEADING_SYNTAX, ""));
     if (!cleaned) continue;

@@ -27,7 +27,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { acceptShare, folderTokenAccess, folderWithin, tokenWriteAccess } from "@/lib/sharing";
 import { prisma } from "@/lib/prisma";
-import { titleFromMarkdown, titleFromMindMap } from "@/lib/note-title";
+import { chosenTitle, titleFromMarkdown, titleFromMindMap } from "@/lib/note-title";
 import { upsertNoteForUser, upsertCodeNoteForUser, type UpsertNoteResult } from "@/lib/note-write";
 import { buildTextNoteContent, parseExistingTextDocument, unixLineEnds } from "@/lib/text-note";
 import {
@@ -161,7 +161,7 @@ export async function saveSharedTextNote(
 
   // Formularz przyszedł z "\r\n" w miejscu każdego "\n" - patrz unixLineEnds.
   const markdown = unixLineEnds(parsed.data.markdown);
-  const title = parsed.data.title.trim() || titleFromMarkdown(markdown) || "Bez nazwy";
+  const title = chosenTitle(parsed.data.title, () => titleFromMarkdown(markdown));
   const baseVersion =
     parsed.data.baseVersion && parsed.data.baseVersion > 0
       ? parsed.data.baseVersion
@@ -243,8 +243,7 @@ export async function saveSharedMindMapNote(
   if (!target.ok) return { error: target.error };
   const note = target.note;
 
-  const title =
-    parsed.data.title.trim() || titleFromMindMap(mapBody.nodes) || "Bez nazwy";
+  const title = chosenTitle(parsed.data.title, () => titleFromMindMap(mapBody.nodes));
   const baseVersion =
     parsed.data.baseVersion && parsed.data.baseVersion > 0
       ? parsed.data.baseVersion
