@@ -13,10 +13,29 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { prisma } from "@/lib/prisma";
 import { currentRelease, downloadName, releasePath } from "@/lib/app-release";
+import { currentAdmin } from "@/lib/auth";
+import { firstDownload, looksLikeClick } from "@/lib/download-count";
 import { apiWords } from "@/lib/language";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * Dolicza pobranie, jeśli stoi za nim człowiek (download-count.ts) i nie jest
+ * to administrator, który sprawdza własne wydanie.
+ */
+async function countDownload(request: Request, releaseId: string): Promise<void> {
+  if (!looksLikeClick(request)) return;
+  if (await currentAdmin()) return;
+  if (!firstDownload(request, releaseId)) return;
+
+  // `updateMany`, a nie `update`: dwa pobrania naraz wywracały się na MySQL
+  // 1020 i ginęły z licznika - patrz touchToken w app-token.ts.
+  await prisma.appRelease.updateMany({
+    where: { id: releaseId },
+    data: { downloads: { increment: 1 } },
+  });
+}
 
 export async function GET(request: Request): Promise<Response> {
   const id = new URL(request.url).searchParams.get("release");
@@ -57,13 +76,9 @@ export async function GET(request: Request): Promise<Response> {
     return new Response(null, { status: 304, headers: { etag } });
   }
 
-  // Licznik jest tylko dla administratora, więc nieudane pobranie nie ma prawa
-  // przerwać wysyłania pliku. `updateMany`, a nie `update`: dwa pobrania naraz
-  // wywracały się na MySQL 1020 i ginęły z licznika - patrz touchToken
-  // w app-token.ts.
-  prisma.appRelease
-    .updateMany({ where: { id: release.id }, data: { downloads: { increment: 1 } } })
-    .catch(() => {});
+  // Licznik jest tylko dla administratora, więc nieudane doliczenie nie ma
+  // prawa przerwać wysyłania pliku.
+  countDownload(request, release.id).catch(() => {});
 
   const name = downloadName(release);
   const stream = Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>;

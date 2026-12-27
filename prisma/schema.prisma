@@ -478,7 +478,8 @@ model AppRelease {
   sizeBytes   Int
   /// The version handed out now. Only one release has this set.
   current     Boolean  @default(false)
-  /// How many times the file has been downloaded.
+  /// Downloads made by people: clicks on our own pages, one per device a day,
+  /// without robots and administrators. See lib/download-count.ts.
   downloads   Int      @default(0)
   createdAt   DateTime @default(now())
 
