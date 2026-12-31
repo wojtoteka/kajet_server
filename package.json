@@ -28,12 +28,12 @@
     "@google/genai": "^2.16.0",
     "@prisma/client": "^6.2.1",
     "bcryptjs": "^2.4.3",
-    "next": "^15.1.6",
+    "next": "^15.5.31",
     "next-auth": "^5.0.0-beta.25",
-    "nodemailer": "^8.0.5",
+    "nodemailer": "^10.6.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -44,9 +44,24 @@
     "prisma": "^6.2.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "browserslist": [
     "defaults and fully supports es6-module"
-  ]
+  ],
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    },
+    "@prisma/config": {
+      "effect@3": "^3.22.6",
+      "deepmerge-ts@7": "^8.0.2"
+    },
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    },
+    "@auth/core": {
+      "nodemailer": "$nodemailer"
+    }
+  }
 }

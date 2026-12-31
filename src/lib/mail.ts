@@ -1,12 +1,12 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { settings, mailWorks } from "./settings";
 import { DEFAULT_LANGUAGE, type Language } from "./i18n";
 
 const globals = globalThis as unknown as {
-  kajetMailTransport?: nodemailer.Transporter;
+  kajetMailTransport?: Transporter;
 };
 
-function transport(): nodemailer.Transporter | null {
+function transport(): Transporter | null {
   if (!mailWorks()) return null;
   if (globals.kajetMailTransport) return globals.kajetMailTransport;
 
