@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Znacznik języka czyta czytnik ekranu i przeglądarka (podpowiedzi
   // tłumaczenia, dzielenie wyrazów), więc idzie za wyborem człowieka.
   const language = await currentLanguage();
-  // Nonce z CSP (src/middleware.ts) - bez niego skrypt z motywem by nie ruszył.
+  // Nonce z CSP (src/proxy.ts) - bez niego skrypt z motywem by nie ruszył.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (

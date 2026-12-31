@@ -1,7 +1,7 @@
 # Kajet - serwer
 
 Chmura dla notatnika **Kajet**: konta, synchronizacja notatek z tabletem, udostępnianie
-linkiem, asystent AI i uruchamianie kodu w kontenerze. Napisane w Next.js 15 (App Router,
+linkiem, asystent AI i uruchamianie kodu w kontenerze. Napisane w Next.js 16 (App Router,
 React 19, TypeScript), z MySQL/MariaDB przez Prismę.
 
 Aplikacja na Androida, która się z tym serwerem synchronizuje, leży w repo
@@ -62,7 +62,7 @@ bez tekstów zaszytych w komponentach.
 
 | Warstwa | Technologia |
 |---|---|
-| Aplikacja | Next.js 15 (App Router), React 19, Server Actions |
+| Aplikacja | Next.js 16 (App Router), React 19, Server Actions |
 | Język | TypeScript, walidacja wejścia przez Zod |
 | Baza | MySQL / MariaDB + Prisma 6 |
 | Sesje | NextAuth v5 (credentials + Google) |

@@ -38,7 +38,7 @@ export const GET = wrapApi(async (request: Request) => {
 
 const outgoingFolderSchema = z.object({
   id: z.string().min(1).max(64),
-  // Absent or null both mean: the folder sits at the root of the library.
+  // Absent, null and "" all mean: the folder sits at the root of the library.
   parentId: z.string().max(64).nullable().optional(),
   name: z.string().min(1).max(300),
   colorId: z.string().max(64).optional(),
@@ -73,7 +73,8 @@ export const PUT = wrapApi(async (request: Request) => {
   // A parent that does not exist here (yet) or belongs to somebody else must
   // not break the write - the folder lands at the root and a later sync can
   // move it once the parent has arrived.
-  let parentId: string | null = folder.parentId ?? null;
+  // `||`, not `??`: "" is no folder id, and writing it breaks the foreign key.
+  let parentId: string | null = folder.parentId || null;
   if (parentId === folder.id) parentId = null;
   if (parentId) {
     const parent = await prisma.folder.findUnique({

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /*
-  Nagłówki bezpieczeństwa stron.
+  Nagłówki bezpieczeństwa stron. Do Next.js 15 ten plik nazywał się middleware.ts;
+  proxy chodzi zawsze w Node.js, nie na Edge.
 
   CSP ma jednorazowy nonce: Next.js znajduje go w nagłówku CSP żądania i dopisuje
   do swoich skryptów inline, a layout.tsx do skryptu z motywem. Dzięki temu
@@ -57,7 +58,7 @@ function contentSecurityPolicy(nonce: string): string {
 */
 const FILE_PATH = /^\/(note|n)\/[^/]+\/(attachment|download)$|^\/download\/file$/;
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   if (FILE_PATH.test(request.nextUrl.pathname)) return NextResponse.next();
 
   // Nagłówek CSP żądania zawsze nadpisujemy, więc klient nie podsunie własnego nonce.
@@ -76,22 +77,17 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  /*
-    Node.js zamiast Edge: z middleware na Edge Next.js kompiluje pod Edge także
-    instrumentation.ts, a ten ciągnie bazę i pocztę (nodemailer), których tam nie ma.
-  */
-  runtime: "nodejs",
   matcher: [
     {
       /*
         Bez API, plików statycznych, ramki podglądu i .well-known (assetlinks
         dla Androida). Wywołania akcji serwera (nagłówek Next-Action) też
-        omijają middleware: Next.js buforuje w nim treść żądania tylko do 10 MB,
+        omijają proxy: Next.js buforuje w nim treść żądania tylko do 10 MB,
         a gęsta notatka odręczna albo plik do biblioteki potrafi ważyć więcej.
 
         Z tego samego powodu omija go wgrywanie APK (/admin/app/upload): plik
         idzie surowo w ciele zapytania, a klonowanie treści na potrzeby
-        middleware gubiło jej początek - serwer dostawał plik bez nagłówka zipa
+        proxy gubiło jej początek - serwer dostawał plik bez nagłówka zipa
         i odpowiadał „To nie wygląda na plik APK". Odpowiedź to JSON, nie
         strona, więc CSP nie ma tu czego pilnować.
       */

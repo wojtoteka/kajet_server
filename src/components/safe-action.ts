@@ -5,7 +5,7 @@
 
   Kiedy strona otwarta w przeglądarce jest starsza niż to, co stoi na serwerze -
   a tak ma każdy, kto miał otwartą kartę w czasie wdrożenia - serwer nie zna
-  identyfikatora akcji z tej karty i odpowiada 404 („Server action not found”,
+  identyfikatora akcji z tej karty i odpowiada 409 („Server action not found”,
   w logu pm2 jako „Failed to find Server Action” albo „The Server Reference ID
   did not match the expected format”). W przeglądarce kończy się to odrzuconą
   obietnicą, którą `useActionState` rzuca w renderze - a wtedy React zwija całe
@@ -36,7 +36,7 @@ function routing(error: unknown): boolean {
   Zerwane łącze wygląda tu tak samo jak strona starsza niż serwer, a to dwie
   różne rzeczy: pierwsze mija samo, drugie nie minie nigdy. Identyfikatory akcji
   siedzą w kawałku strony wczytanym przy jej otwarciu i nic ich nie odświeży
-  poza przeładowaniem - kolejne próby z tej samej strony trafią w to samo 404.
+  poza przeładowaniem - kolejne próby z tej samej strony trafią w to samo 409.
 
   Next odpowiada wtedy nagłówkiem `x-nextjs-action-not-found`, a przeglądarkowa
   część routera zamienia go na wyjątek o nazwie `UnrecognizedActionError`.
@@ -54,7 +54,7 @@ function outdated(error: unknown): boolean {
 /*
   Raz stara, zawsze stara - do przeładowania. Po pierwszym takim błędzie kolejne
   wywołania nie ruszają już na serwer. Bez tego autozapis pukałby do niego przy
-  każdej zmianie w notatce, dostawał to samo 404, a w logu pm2 rosłaby ściana
+  każdej zmianie w notatce, dostawał to samo 409, a w logu pm2 rosłaby ściana
   „Failed to find Server Action” - po jednym wierszu na każde naciśnięcie
   klawisza z pauzą.
 */

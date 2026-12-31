@@ -6,7 +6,7 @@
   albo „The Server Reference ID did not match the expected format". Robią to
   głównie boty skanujące strony na Next.js (szukają dziur w akcjach serwera)
   oraz karty przeglądarki otwarte jeszcze przed ostatnią aktualizacją.
-  Serwer i tak odpowiada im 404 i nic więcej się nie dzieje - nie ma tu czego
+  Serwer i tak odpowiada im 400 albo 409 i nic więcej się nie dzieje - nie ma tu czego
   naprawiać, a dziennik zapycha się stosami, które wyglądają jak awaria.
 
   Wyciszamy tylko te dwa komunikaty; każdy inny błąd idzie dalej jak zawsze.

@@ -49,7 +49,7 @@ fi
 # Bierz nazwy, a nie napisy z ekranu: napis z przycisku znika, gdy przycisk
 # zniknie, i skrypt zaczyna krzyczeć na poprawnie wgrany kod. Tak padło
 # „Wygląd obok" - przycisk skasowany razem z trybem podglądu obok.
-for znacznik in "checkDatabaseSchema" "useLiveNote" "listSharedFolder" "apkCertificateFingerprint" "startNotePacker"; do
+for znacznik in "checkDatabaseSchema" "useLiveNote" "listSharedFolder" "apkCertificateFingerprint" "startNotePacker" "export function proxy"; do
   if ! grep -rq "$znacznik" src/ 2>/dev/null; then
     echo "ŹLE: w $KATALOG/src nie ma nowego kodu (brak: $znacznik)." >&2
     echo "Nowe pliki nie dojechały - wgraj je jeszcze raz i powtórz." >&2
@@ -66,6 +66,7 @@ echo "  ok   nowe źródła są na miejscu"
 # bo połowa katalogu lib/ nie dojechała. Te pliki są tu od dawna i mają
 # istnieć zawsze; ich brak znaczy urwane wgranie, nie zmianę w kodzie.
 for plik in \
+  src/proxy.ts \
   src/lib/settings.ts \
   src/lib/prisma.ts \
   src/lib/auth.ts \
@@ -96,6 +97,13 @@ for kolumna in "inactiveWarnedAt" "DeletedNote" "aiDailyLimit" "acceptedById"; d
   fi
 done
 echo "  ok   wgranie jest kompletne"
+
+# Next.js 16 zna ten plik pod nazwą src/proxy.ts. Wgranie dokłada nowe pliki,
+# ale starych nie kasuje, a przy obu naraz build kończy się błędem.
+if [ -f src/middleware.ts ]; then
+  rm -f src/middleware.ts
+  echo "  ok   usunięty stary src/middleware.ts (zastąpił go src/proxy.ts)"
+fi
 
 stary_build="$(ls .next/static/chunks/webpack-*.js 2>/dev/null | head -1 || true)"
 

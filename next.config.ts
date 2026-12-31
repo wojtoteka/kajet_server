@@ -7,6 +7,13 @@ const maxFileBytes =
     ? configuredFileBytes
     : DEFAULT_MAX_FILE_BYTES;
 
+/*
+  Budujemy webpackiem (`--webpack` w package.json), choć Next.js 16 domyślnie
+  bierze Turbopacka. Ten śledzi, z jakich plików korzysta kod, a przy katalogu
+  liczonym dopiero w trakcie działania (FILES_DIR, APP_DIR) bierze cały projekt -
+  razem z ./data/files, czyli załącznikami wszystkich kont. Każde wdrożenie
+  czytałoby je od nowa.
+*/
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -44,7 +51,7 @@ const config: NextConfig = {
     return [
       {
         // Na wszystkim, także na API. CSP, X-Frame-Options, COOP i CORP dostają
-        // tylko strony - ustawia je src/middleware.ts.
+        // tylko strony - ustawia je src/proxy.ts.
         source: "/:path*",
         headers: [
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
